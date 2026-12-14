@@ -3,8 +3,8 @@ from datetime import timedelta
 
 import pytest
 
-from allowance_rules import AgentPolicy, Outcome, Policy, Request, State, decide
-from tests.helpers import CLAUDE, POLICY, T0, ask
+from allowance_rules import AgentPolicy, Event, Outcome, Policy, Request, State, Submit, apply_event, decide
+from tests.helpers import CLAUDE, POLICY, T0, ask, submit
 
 EMPTY = State()
 
@@ -24,6 +24,24 @@ def test_the_words_of_every_answer(p: Policy, state: State, request_: Request, o
     assert d.outcome is Outcome[outcome]
     assert [r.message for r in d.reasons] == [words]
     assert d.hold_cents == (request_.monthly_cents if outcome != "DENY" else 0)
+
+
+ALLOWED = submit(POLICY, EMPTY, ask(900), T0, rid="a").state
+
+
+@pytest.mark.parametrize(
+    ("p", "state", "event", "at", "code", "words"),
+    [
+        (POLICY, ALLOWED, Submit(ask(900, size="B2"), "a"), T0, "DUPLICATE_ID", "The request id a is already used."),
+    ],
+)  # fmt: skip
+def test_a_refused_event_says_why_and_changes_nothing(
+    p: Policy, state: State, event: Event, at: object, code: str, words: str
+) -> None:
+    result = apply_event(p, state, event, at)  # type: ignore[arg-type]
+    assert result.ok is False
+    assert result.reason is not None and (result.reason.code, result.reason.message) == (code, words)
+    assert result.state == state
 
 
 def test_the_engine_never_guesses_a_time_zone() -> None:

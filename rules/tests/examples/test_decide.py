@@ -1,5 +1,5 @@
 from allowance_rules import Outcome, State, decide
-from tests.helpers import POLICY, T0, ask
+from tests.helpers import POLICY, T0, ask, later, submit
 
 
 def codes(d) -> list[str]:  # type: ignore[no-untyped-def]
@@ -26,3 +26,9 @@ def test_exactly_the_ask_line_is_allowed() -> None:
 
 def test_unknown_agent() -> None:
     assert codes(decide(POLICY, State(), ask(agent_id="mallory"), T0)) == ["UNKNOWN_AGENT"]
+
+
+def test_the_same_key_gets_the_same_answer() -> None:
+    first = submit(POLICY, State(), ask(900, key="once"))
+    again = decide(POLICY, first.state, ask(99_999, kind="gpu", key="once"), later(hours=3))
+    assert again.repeat and again.outcome is Outcome.ALLOW and again.request_id == first.decision.request_id  # type: ignore[union-attr]

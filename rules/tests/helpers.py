@@ -1,9 +1,9 @@
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from itertools import count
 from typing import Any
 
-from allowance_rules import AgentPolicy, Policy, Request
+from allowance_rules import AgentPolicy, Policy, Request, Result, State, Submit, apply_event
 
 T0 = datetime(2026, 12, 14, 9, 0, tzinfo=UTC)
 _keys = count(1)
@@ -49,3 +49,11 @@ def ask(
         idempotency_key=key or f"k{next(_keys)}",
         **more,
     )
+
+
+def submit(p: Policy, s: State, request: Request, at: datetime = T0, rid: str | None = None) -> Result:
+    return apply_event(p, s, Submit(request, rid or f"r{next(_keys)}"), at)
+
+
+def later(minutes: float = 0, hours: float = 0, days: float = 0) -> datetime:
+    return T0 + timedelta(minutes=minutes, hours=hours, days=days)

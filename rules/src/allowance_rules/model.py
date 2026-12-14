@@ -28,6 +28,9 @@ class Status(StrEnum):
     FAILED = "FAILED"
 
 
+WAITING = frozenset({Status.PENDING, Status.APPROVED})
+
+
 @dataclass(frozen=True)
 class AgentPolicy:
     agent_id: str
@@ -136,3 +139,20 @@ class Record:
 @dataclass(frozen=True)
 class State:
     records: Mapping[str, Record] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Submit:
+    request: Request
+    request_id: str
+
+
+Event = Submit
+
+
+@dataclass(frozen=True)
+class Result:
+    state: State
+    ok: bool
+    reason: Reason | None = None
+    decision: Decision | None = None
