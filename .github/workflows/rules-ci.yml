@@ -1,0 +1,63 @@
+name: rules-ci
+
+on:
+  push:
+    branches-ignore: [main]
+    paths: ["rules/**", ".github/workflows/rules-ci.yml"]
+  pull_request:
+    paths: ["rules/**", ".github/workflows/rules-ci.yml"]
+  workflow_call:
+  workflow_dispatch:
+
+permissions: {}
+
+defaults:
+  run:
+    working-directory: rules
+
+jobs:
+  lint:
+    name: Lint and type-check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      # See also: https://docs.astral.sh/uv/guides/integration/github/
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e
+        with:
+          version: "0.13.15"
+          python-version: "3.13.18"
+          working-directory: rules
+      - run: uv sync --locked
+      - run: uv run ruff check --output-format=github
+      - run: uv run ruff format --check
+      - run: uv run mypy
+
+  test:
+    name: Tests (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12.16", "3.13.18"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e
+        with:
+          version: "0.13.15"
+          python-version: ${{ matrix.python }}
+          working-directory: rules
+      - run: uv sync --locked
+      # See also: https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#adding-a-job-summary
+      - name: Examples and property tests (Hypothesis), with the branch-coverage gate
+        shell: bash
+        run: |
+          uv run pytest --cov --cov-report=term-missing | tee pytest.txt
+          { echo '```'; tail -n 30 pytest.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

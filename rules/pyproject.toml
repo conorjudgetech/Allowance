@@ -39,6 +39,14 @@ testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-p no:cacheprovider"
 
+[tool.coverage.run]
+branch = true
+source = ["allowance_rules"]
+
+[tool.coverage.report]
+fail_under = 95
+show_missing = true
+
 [tool.mypy]
 strict = true
 files = ["src"]
