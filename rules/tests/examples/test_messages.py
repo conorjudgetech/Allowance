@@ -38,6 +38,7 @@ def holding(*asks: tuple[str, str, int, str]) -> State:
 
 
 TWO_ASKS = holding(("claude", "B1", 100, "server"), ("claude", "B2", 100, "server"))
+TWO_S0 = holding(("claude", "S0", 1380, "database"), ("claude", "S0", 1380, "database"))
 NEARLY_FULL = holding(
     ("claude", "B1", 900, "server"),
     ("claude", "B2", 900, "server"),
@@ -99,6 +100,7 @@ EVERY_KIND = replace(CLAUDE, kinds=frozenset({"server", "database", "gpu"}))
         (POLICY, CAP_FULL, ask(1, "database", "S2"), "DENY", "€0.01 a month is more than the €0 left under your €70 cap for all agents."),
         (policy(max_per_hour=2), TWO_ASKS, ask(100, size="P1v3"), "DENY", "Claude Code may ask at most 2 times an hour."),
         (policy(max_per_hour=1), holding(("claude", "B1", 100, "server")), ask(100, size="B2"), "DENY", "Claude Code may ask at most 1 time an hour."),
+        (POLICY, TWO_S0, ask(1_380, "database", "S0"), "DENY", "Claude Code has asked for this S0 3 times in 10 minutes. It looks stuck in a loop, so it is paused."),
         (POLICY, EMPTY, ask(agent_id="stranger"), "DENY", "This agent is not on your list."),
     ],
 )  # fmt: skip

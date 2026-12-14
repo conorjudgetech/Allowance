@@ -1,7 +1,7 @@
 __version__ = "1.0.0"
 
 from .clock import DUBLIN, to_utc
-from .engine import KIND_WORDS, STATUS_FOR, TTL, Usage, apply_event, decide, room, usage
+from .engine import KIND_WORDS, STATUS_FOR, TTL, Usage, apply_event, decide, room, similar_asks, usage
 from .model import (
     HOLDING,
     KINDS,
@@ -71,6 +71,7 @@ __all__ = [
     "euro",
     "per_day",
     "room",
+    "similar_asks",
     "to_utc",
     "usage",
 ]

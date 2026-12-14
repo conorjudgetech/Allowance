@@ -103,6 +103,30 @@ def test_waiting_asks_stop_holding_room_when_they_expire() -> None:
     assert room(POLICY, s, "claude", later(minutes=10)) == 5_000
 
 
+def test_the_third_similar_ask_in_ten_minutes_is_a_loop() -> None:
+    s = State()
+    for m in (0, 1):
+        r = submit(POLICY, s, ask(900), later(minutes=m))
+        assert r.decision is not None and r.decision.outcome is Outcome.ALLOW
+        s = r.state
+    third = decide(POLICY, s, ask(900), later(minutes=2))
+    assert third.outcome is Outcome.DENY and codes(third) == ["LOOP"]
+    assert third.reasons[0].message.startswith("Claude Code has asked for this B1 3 times in 10 minutes.")
+
+
+def test_a_different_size_or_an_old_ask_is_not_a_loop() -> None:
+    s = submit(POLICY, State(), ask(900), later(minutes=0)).state
+    s = submit(POLICY, s, ask(900), later(minutes=1)).state
+    assert decide(POLICY, s, ask(1_000, size="B2"), later(minutes=2)).outcome is Outcome.ALLOW
+    assert decide(POLICY, s, ask(900), later(minutes=10, hours=0)).outcome is Outcome.ALLOW
+
+
+def test_the_loop_counts_refused_asks_too() -> None:
+    s = submit(POLICY, State(), ask(2_500), later(minutes=0)).state
+    s = submit(POLICY, s, ask(2_500), later(minutes=1)).state
+    assert "LOOP" in codes(decide(POLICY, s, ask(900), later(minutes=2)))
+
+
 def test_the_hourly_limit() -> None:
     p = policy(max_per_hour=2, loop_limit=100)
     s = submit(p, State(), ask(100, size="a"), later(minutes=0)).state

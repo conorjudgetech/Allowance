@@ -162,6 +162,16 @@ def test_the_switches_always_work() -> None:
         assert apply_event(POLICY, State(), event, T0).ok
 
 
+def test_after_a_loop_and_a_resume_the_owner_can_still_approve() -> None:
+    s = State()
+    for rid in ("one", "two", "three"):
+        s = submit(POLICY, s, ask(1_320, kind="database", size="S0"), rid=rid).state
+    assert s.records["three"].decision.reasons[0].code == "LOOP"
+    s = apply_event(POLICY, s, Pause("claude"), T0).state
+    s = apply_event(POLICY, s, Resume("claude"), T0).state
+    assert apply_event(POLICY, s, Approve("two"), T0).ok
+
+
 def test_each_step_keeps_only_the_times_that_apply() -> None:
     q, s = pending()
 
@@ -223,6 +233,14 @@ def test_the_owner_can_approve_a_smaller_size_instead() -> None:
     assert bigger.reason is not None and bigger.reason.code == "CREATE_MISMATCH"
     smaller = Created("db", "database", "Basic", q.region, 450)
     assert apply_event(POLICY, s, smaller, T0).state.records["db"].status is Status.CREATED
+
+
+def test_an_ask_approved_smaller_still_counts_as_what_was_asked_for_the_loop() -> None:
+    _, s = pending()
+    s = apply_event(POLICY, s, Approve("db", size="Basic", monthly_cents=450), T0).state
+    for rid in ("b1", "b2"):
+        s = submit(POLICY, s, ask(450, kind="database", size="Basic"), rid=rid).state
+    assert [r.code for r in s.records["b2"].decision.reasons] == ["WITHIN_ALLOWANCE"]
 
 
 def test_a_smaller_approval_is_checked_against_the_rules_too() -> None:

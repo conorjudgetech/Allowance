@@ -93,6 +93,17 @@ def decide(policy: Policy, state: State, request: Request, now: datetime) -> Dec
     return Decision(Outcome.ALLOW, (Reason("WITHIN_ALLOWANCE", why),), amount)
 
 
+def similar_asks(state: State, agent: AgentPolicy, kind: str, size: str, now: datetime) -> int:
+    since = to_utc(now) - agent.loop_window
+    return sum(
+        1
+        for r in state.records.values()
+        if r.request.agent_id == agent.agent_id
+        and (r.request.kind, r.request.size) == (kind, size)
+        and since < r.created_at <= to_utc(now)
+    )
+
+
 def apply_event(policy: Policy, state: State, event: Event, now: datetime) -> Result:
     now = to_utc(now)
     if isinstance(event, Submit):
@@ -296,6 +307,14 @@ def _asking_too_much(agent: AgentPolicy, state: State, request: Request, now: da
     )
     if recent >= agent.max_per_hour:
         no.append(Reason("RATE_LIMIT", f"{agent.name} may ask at most {count(agent.max_per_hour, 'time')} an hour."))
+    earlier = similar_asks(state, agent, request.kind, request.size, now)
+    if earlier + 1 >= agent.loop_limit:
+        minutes = agent.loop_window // timedelta(minutes=1)
+        why = (
+            f"{agent.name} has asked for this {request.size} {earlier + 1} times in {count(minutes, 'minute')}. "
+            "It looks stuck in a loop, so it is paused."
+        )
+        no.append(Reason("LOOP", why))
     return no
 
 
