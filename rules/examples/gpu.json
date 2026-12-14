@@ -1,0 +1,10 @@
+{
+  "agent_id": "claude",
+  "kind": "gpu",
+  "size": "NC24ads_A100_v4",
+  "region": "swedencentral",
+  "name": "agt-train-run",
+  "monthly_cents": 317740,
+  "idempotency_key": "1",
+  "now": "2026-12-14T09:00:00+00:00"
+}

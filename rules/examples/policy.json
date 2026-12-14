@@ -1,0 +1,16 @@
+{
+  "monthly_cap_cents": 7000,
+  "agents": [
+    {
+      "agent_id": "claude",
+      "name": "Claude Code",
+      "monthly_limit_cents": 5000,
+      "per_resource_limit_cents": 2000,
+      "ask_above_cents": 1000,
+      "kinds": [
+        "server",
+        "database"
+      ]
+    }
+  ]
+}
