@@ -8,7 +8,10 @@ from .model import (
     HOLDING,
     WAITING,
     AgentPolicy,
+    Approve,
+    Cancel,
     Decision,
+    Decline,
     Event,
     Outcome,
     Policy,
@@ -67,6 +70,37 @@ def apply_event(policy: Policy, state: State, event: Event, now: datetime) -> Re
     now = to_utc(now)
     if isinstance(event, Submit):
         return _submit(policy, state, event, now)
+    state = _expire(state, now)
+    record = state.records.get(event.request_id)
+    if record is None:
+        return _no(state, "UNKNOWN_REQUEST", f"There is no request {event.request_id}.")
+    status = record.status
+    match event:
+        case Approve(_, size, cents):
+            if status is Status.EXPIRED:
+                return _no(state, "EXPIRED", "This request expired before it was approved. Nothing was created.")
+            if status is not Status.PENDING:
+                return _no(state, "NOT_PENDING", f"This request is {status.lower()}, not waiting for you.")
+            asked = record.request
+            if size is not None or cents is not None:
+                if size is None or type(cents) is not int or not 0 < cents < asked.monthly_cents:
+                    limit = euro(asked.monthly_cents)
+                    return _no(
+                        state,
+                        "NOT_SMALLER",
+                        f"Only a smaller size can be approved instead, for less than {limit} a month.",
+                    )
+                record = replace(record, approved=replace(asked, size=size, monthly_cents=cents))
+            if (no := _no_longer(policy, state, record, now)) is not None:
+                return Result(state, False, no)
+            return _ok(state, replace(record, status=Status.APPROVED, expires_at=now + TTL))
+        case Decline() | Cancel():
+            to, allowed = (
+                (Status.DECLINED, {Status.PENDING}) if isinstance(event, Decline) else (Status.CANCELLED, WAITING)
+            )
+            if status not in allowed:
+                return _no(state, "NOT_ALLOWED_NOW", f"This request is already {status.lower()}.")
+            return _ok(state, replace(record, status=to, expires_at=None))
     raise TypeError(f"not an event: {event!r}")  # pragma: no cover  # pragma: no mutate
 
 
@@ -110,8 +144,28 @@ def _no(state: State, code: str, message: str) -> Result:
     return Result(state, False, Reason(code, message))
 
 
+def _ok(state: State, record: Record) -> Result:
+    return Result(_put(state, record), True)
+
+
 def _put(state: State, record: Record) -> State:
     return replace(state, records={**state.records, record.request_id: record})
+
+
+def _no_longer(policy: Policy, state: State, record: Record, now: datetime) -> Reason | None:
+    request = record.terms
+    agent = policy.agent(request.agent_id)
+    if agent is None:
+        return Reason("UNKNOWN_AGENT", UNKNOWN)
+    others = replace(state, records={k: v for k, v in state.records.items() if k != record.request_id})
+    no = _refusals(policy, agent, others, request, now)
+    if no:
+        return no[0]
+    amount, ask = request.monthly_cents, agent.ask_above_cents
+    if record.decision.outcome is Outcome.ALLOW and amount > ask:
+        why = f"{euro(amount)} a month is now over the {euro(ask)} you set for asking first"
+        return Reason("ASK_ABOVE", f"{why}, so {agent.name} must ask again for your yes.")
+    return None
 
 
 def _refusals(policy: Policy, agent: AgentPolicy, state: State, request: Request, now: datetime) -> list[Reason]:

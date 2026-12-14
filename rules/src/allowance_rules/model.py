@@ -153,7 +153,24 @@ class Submit:
     request_id: str
 
 
-Event = Submit
+@dataclass(frozen=True)
+class Approve:
+    request_id: str
+    size: str | None = None
+    monthly_cents: int | None = None
+
+
+@dataclass(frozen=True)
+class Decline:
+    request_id: str
+
+
+@dataclass(frozen=True)
+class Cancel:
+    request_id: str
+
+
+Event = Submit | Approve | Decline | Cancel
 
 
 @dataclass(frozen=True)

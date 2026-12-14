@@ -4,8 +4,21 @@ from decimal import Decimal
 
 import pytest
 
-from allowance_rules import AgentPolicy, Event, Outcome, Policy, Request, State, Submit, apply_event, decide
-from tests.helpers import CLAUDE, POLICY, T0, ask, policy, submit
+from allowance_rules import (
+    AgentPolicy,
+    Approve,
+    Decline,
+    Event,
+    Outcome,
+    Policy,
+    Request,
+    State,
+    Status,
+    Submit,
+    apply_event,
+    decide,
+)
+from tests.helpers import CLAUDE, CODEX, POLICY, T0, ask, later, policy, submit
 
 EMPTY = State()
 
@@ -97,12 +110,26 @@ def test_every_broken_rule_is_named_in_order() -> None:
     ]
 
 
+WAITING = submit(POLICY, EMPTY, ask(1_380, "database", "S0"), T0, rid="p").state
 ALLOWED = submit(POLICY, EMPTY, ask(900), T0, rid="a").state
+NO_CODEX = Policy(7_000, (CODEX,))
 
 
 @pytest.mark.parametrize(
     ("p", "state", "event", "at", "code", "words"),
     [
+        (POLICY, WAITING, Approve("nope"), T0, "UNKNOWN_REQUEST", "There is no request nope."),
+        (POLICY, ALLOWED, Approve("a"), T0, "NOT_PENDING", "This request is approved, not waiting for you."),
+        (POLICY, WAITING, Approve("p", size="S2", monthly_cents=6_900), T0, "NOT_SMALLER", "Only a smaller size can be approved instead, for less than €13.80 a month."),
+        (POLICY, WAITING, Approve("p", size="S0", monthly_cents=1_380), T0, "NOT_SMALLER", "Only a smaller size can be approved instead, for less than €13.80 a month."),
+        (POLICY, WAITING, Approve("p", size="Basic"), T0, "NOT_SMALLER", "Only a smaller size can be approved instead, for less than €13.80 a month."),
+        (POLICY, WAITING, Approve("p", monthly_cents=450), T0, "NOT_SMALLER", "Only a smaller size can be approved instead, for less than €13.80 a month."),
+        (POLICY, WAITING, Approve("p", size="Basic", monthly_cents=0), T0, "NOT_SMALLER", "Only a smaller size can be approved instead, for less than €13.80 a month."),
+        (POLICY, WAITING, Approve("p", size="Basic", monthly_cents=4.5), T0, "NOT_SMALLER", "Only a smaller size can be approved instead, for less than €13.80 a month."),  # type: ignore[arg-type]
+        (NO_CODEX, WAITING, Approve("p"), T0, "UNKNOWN_AGENT", "This agent is not on your list."),
+        (policy(valid_until=later(minutes=5)), WAITING, Approve("p"), later(minutes=5), "AGENT_EXPIRED", "Claude Code's allowance has ended. Renew it to let it ask again."),
+        (policy(monthly_limit_cents=1_000), WAITING, Approve("p"), T0, "OVER_AGENT_LIMIT", "€13.80 a month is more than the €10 left of Claude Code's €10 a month."),
+        (POLICY, ALLOWED, Decline("a"), T0, "NOT_ALLOWED_NOW", "This request is already approved."),
         (POLICY, ALLOWED, Submit(ask(900, size="B2"), "a"), T0, "DUPLICATE_ID", "The request id a is already used."),
     ],
 )  # fmt: skip
@@ -113,6 +140,23 @@ def test_a_refused_event_says_why_and_changes_nothing(
     assert result.ok is False
     assert result.reason is not None and (result.reason.code, result.reason.message) == (code, words)
     assert result.state == state
+
+
+@pytest.mark.parametrize(
+    ("state", "event", "rid", "code", "words"),
+    [
+        (WAITING, Approve("p"), "p", "EXPIRED", "This request expired before it was approved. Nothing was created."),
+    ],
+)  # fmt: skip
+def test_ten_minutes_later_a_waiting_request_has_expired(
+    state: State, event: Event, rid: str, code: str, words: str
+) -> None:
+    result = apply_event(POLICY, state, event, later(minutes=10))
+    assert result.ok is False
+    assert result.reason is not None and (result.reason.code, result.reason.message) == (code, words)
+    expired = result.state.records[rid]
+    assert (expired.status, expired.expires_at) == (Status.EXPIRED, None)
+    assert apply_event(POLICY, state, event, later(minutes=9.99)).ok
 
 
 def test_the_engine_never_guesses_a_time_zone() -> None:
