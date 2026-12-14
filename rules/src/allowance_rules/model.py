@@ -29,6 +29,7 @@ class Status(StrEnum):
 
 
 WAITING = frozenset({Status.PENDING, Status.APPROVED})
+HOLDING = WAITING | {Status.CREATED}
 
 
 @dataclass(frozen=True)
@@ -134,6 +135,11 @@ class Record:
     status: Status
     created_at: datetime
     expires_at: datetime | None
+    approved: Request | None = None
+
+    @property
+    def terms(self) -> Request:
+        return self.approved or self.request
 
 
 @dataclass(frozen=True)

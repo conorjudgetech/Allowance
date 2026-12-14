@@ -1,7 +1,9 @@
+from dataclasses import replace
+
 import pytest
 
-from allowance_rules import Outcome, State, decide
-from tests.helpers import POLICY, T0, ask, later, policy, submit
+from allowance_rules import Outcome, State, decide, room
+from tests.helpers import CLAUDE, POLICY, T0, ask, later, policy, submit
 
 
 def codes(d) -> list[str]:  # type: ignore[no-untyped-def]
@@ -24,6 +26,13 @@ def test_database_over_the_ask_line_asks_the_owner() -> None:
 
 def test_exactly_the_ask_line_is_allowed() -> None:
     assert decide(POLICY, State(), ask(1_000), T0).outcome is Outcome.ALLOW
+
+
+def test_gpu_machine_breaks_three_rules_and_says_so() -> None:
+    d = decide(POLICY, State(), ask(264_000, kind="gpu", size="NC24ads_A100_v4"), T0)
+    assert d.outcome is Outcome.DENY and d.hold_cents == 0
+    assert codes(d) == ["KIND_NOT_ALLOWED", "OVER_PER_RESOURCE", "OVER_AGENT_LIMIT", "OVER_OWNER_CAP"]
+    assert d.reasons[0].message == "GPU machines are not on Claude Code's list (only databases and servers)."
 
 
 @pytest.mark.parametrize(
@@ -60,6 +69,29 @@ def test_unknown_agent() -> None:
     assert codes(decide(POLICY, State(), ask(agent_id="mallory"), T0)) == ["UNKNOWN_AGENT"]
 
 
+def test_the_agent_limit_counts_running_and_waiting() -> None:
+    s = submit(POLICY, State(), ask(1_900, size="P1v3")).state
+    s = submit(POLICY, s, ask(1_000, size="B2")).state
+    s = submit(POLICY, s, ask(1_600, kind="database", size="S2")).state
+    assert room(POLICY, s, "claude", T0) == 500
+    d = decide(POLICY, s, ask(600, size="B1"), T0)
+    assert d.outcome is Outcome.DENY and codes(d) == ["OVER_AGENT_LIMIT"]
+    assert d.reasons[0].message == "€6 a month is more than the €5 left of Claude Code's €50 a month."
+
+
+def test_the_owner_cap_counts_every_agent() -> None:
+    p = policy(cap=2_500)
+    s = submit(p, State(), ask(1_500, agent_id="codex", kind="server", size="P1v3")).state
+    d = decide(p, s, ask(1_100), T0)
+    assert codes(d) == ["OVER_OWNER_CAP"]
+
+
+def test_waiting_asks_stop_holding_room_when_they_expire() -> None:
+    s = submit(POLICY, State(), ask(1_900, size="P1v3")).state
+    assert room(POLICY, s, "claude", T0) == 3_100
+    assert room(POLICY, s, "claude", later(minutes=10)) == 5_000
+
+
 def test_the_hourly_limit() -> None:
     p = policy(max_per_hour=2, loop_limit=100)
     s = submit(p, State(), ask(100, size="a"), later(minutes=0)).state
@@ -75,3 +107,20 @@ def test_the_same_key_gets_the_same_answer() -> None:
     first = submit(POLICY, State(), ask(900, key="once"))
     again = decide(POLICY, first.state, ask(99_999, kind="gpu", key="once"), later(hours=3))
     assert again.repeat and again.outcome is Outcome.ALLOW and again.request_id == first.decision.request_id  # type: ignore[union-attr]
+
+
+def test_a_rule_change_does_not_apply_to_what_is_already_running() -> None:
+    s = submit(POLICY, State(), ask(900)).state
+    tighter = replace(
+        POLICY, agents=(replace(CLAUDE, monthly_limit_cents=800, per_resource_limit_cents=800, ask_above_cents=0),)
+    )
+    assert room(tighter, s, "claude", T0) == 0
+
+
+def test_room_is_the_smaller_of_the_agents_room_and_the_owners() -> None:
+    s = submit(POLICY, State(), ask(1_000), rid="c").state
+    for i, size in enumerate(["B1", "B2"]):
+        s = submit(POLICY, s, ask(1_500, size=size, agent_id="codex"), rid=f"x{i}").state
+    assert room(POLICY, s, "claude", T0) == 3_000
+    assert room(POLICY, s, "codex", T0) == 0
+    assert room(policy(cap=100_000), s, "claude", T0) == 4_000

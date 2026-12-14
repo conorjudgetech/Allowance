@@ -5,6 +5,7 @@ from types import MappingProxyType
 
 from .clock import to_utc
 from .model import (
+    HOLDING,
     WAITING,
     AgentPolicy,
     Decision,
@@ -31,6 +32,15 @@ NO_CURRENCY = "Prices must be in euro; this ask gave no currency."
 KIND_WORDS: Mapping[str, str] = MappingProxyType({"server": "servers", "database": "databases", "gpu": "GPU machines"})
 
 
+def room(policy: Policy, state: State, agent_id: str, now: datetime) -> int:
+    agent = policy.agent(agent_id)
+    if agent is None:
+        return 0
+    state = _expire(state, to_utc(now))
+    own = agent.monthly_limit_cents - _holding(state, agent_id)
+    return max(0, min(own, policy.monthly_cap_cents - _holding(state)))
+
+
 def decide(policy: Policy, state: State, request: Request, now: datetime) -> Decision:
     now = to_utc(now)
     first = _find(state, request.agent_id, request.idempotency_key)
@@ -39,6 +49,7 @@ def decide(policy: Policy, state: State, request: Request, now: datetime) -> Dec
     agent = policy.agent(request.agent_id)
     if agent is None:
         return Decision(Outcome.DENY, (Reason("UNKNOWN_AGENT", UNKNOWN),), 0)
+    state = _expire(state, now)
     refusals = _refusals(policy, agent, state, request, now) + _asking_too_much(agent, state, request, now)
     amount = request.monthly_cents
     if refusals:
@@ -81,6 +92,14 @@ def _expire(state: State, now: datetime) -> State:
     return replace(state, records={**state.records, **late})
 
 
+def _holding(state: State, agent_id: str | None = None) -> int:
+    return sum(
+        r.terms.monthly_cents
+        for r in state.records.values()
+        if r.status in HOLDING and agent_id in (None, r.request.agent_id)
+    )
+
+
 def _find(state: State, agent_id: str, key: str) -> Record | None:
     return next(
         (r for r in state.records.values() if (r.request.agent_id, r.request.idempotency_key) == (agent_id, key)), None
@@ -119,6 +138,17 @@ def _refusals(policy: Policy, agent: AgentPolicy, state: State, request: Request
     if whole and amount > agent.per_resource_limit_cents:
         limit = euro(agent.per_resource_limit_cents)
         no.append(Reason("OVER_PER_RESOURCE", f"{euro(amount)} a month is over the {limit} limit for any one thing."))
+    if whole:
+        left = max(0, agent.monthly_limit_cents - _holding(state, agent.agent_id))
+        if amount > left:
+            limit = euro(agent.monthly_limit_cents)
+            why = f"{euro(amount)} a month is more than the {euro(left)} left of {agent.name}'s {limit} a month."
+            no.append(Reason("OVER_AGENT_LIMIT", why))
+        left = max(0, policy.monthly_cap_cents - _holding(state))
+        if amount > left:
+            cap = euro(policy.monthly_cap_cents)
+            why = f"{euro(amount)} a month is more than the {euro(left)} left under your {cap} cap for all agents."
+            no.append(Reason("OVER_OWNER_CAP", why))
     return no
 
 

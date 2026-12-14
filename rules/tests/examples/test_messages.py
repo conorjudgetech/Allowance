@@ -18,6 +18,35 @@ def holding(*asks: tuple[str, str, int, str]) -> State:
 
 
 TWO_ASKS = holding(("claude", "B1", 100, "server"), ("claude", "B2", 100, "server"))
+NEARLY_FULL = holding(
+    ("claude", "B1", 900, "server"),
+    ("claude", "B2", 900, "server"),
+    ("claude", "P1v3", 900, "server"),
+    ("claude", "Basic", 900, "database"),
+    ("claude", "S0", 900, "database"),
+)
+CAP_NEARLY_FULL = holding(
+    ("codex", "B1", 1_500, "server"),
+    ("codex", "B2", 1_500, "server"),
+    ("claude", "B1", 900, "server"),
+    ("claude", "B2", 900, "server"),
+    ("claude", "P1v3", 900, "server"),
+    ("claude", "Basic", 900, "database"),
+)
+AGENT_FULL = holding(
+    *[
+        ("claude", z, 1_000, k)
+        for k, z in [("server", "B1"), ("server", "B2"), ("server", "P1v3"), ("database", "Basic"), ("database", "S0")]
+    ]
+)
+CAP_FULL = holding(
+    ("codex", "B1", 1_500, "server"),
+    ("codex", "B2", 1_500, "server"),
+    *[
+        ("claude", z, 1_000, k)
+        for k, z in [("server", "B1"), ("server", "B2"), ("server", "P1v3"), ("database", "Basic")]
+    ],
+)
 EVERY_KIND = replace(CLAUDE, kinds=frozenset({"server", "database", "gpu"}))
 
 
@@ -41,6 +70,11 @@ EVERY_KIND = replace(CLAUDE, kinds=frozenset({"server", "database", "gpu"}))
         (Policy(7_000, (replace(CLAUDE, kinds=frozenset({"server"})),)), EMPTY, ask(900, "database", "S0"), "DENY", "Databases are not on Claude Code's list (only servers)."),
         (Policy(7_000, (replace(CLAUDE, kinds=frozenset()),)), EMPTY, ask(900), "DENY", "Servers are not on Claude Code's list (only nothing)."),
         (POLICY, EMPTY, ask(2_001), "DENY", "€20.01 a month is over the €20 limit for any one thing."),
+        (POLICY, NEARLY_FULL, ask(900, size="X"), "DENY", "€9 a month is more than the €5 left of Claude Code's €50 a month."),
+        (POLICY, CAP_NEARLY_FULL, ask(900, "database", "S0"), "DENY", "€9 a month is more than the €4 left under your €70 cap for all agents."),
+        (POLICY, CAP_NEARLY_FULL, ask(400, "database", "S0"), "ALLOW", "€4 a month is under the €10 you set for asking first, and within Claude Code's limits."),
+        (POLICY, AGENT_FULL, ask(1, "database", "S2"), "DENY", "€0.01 a month is more than the €0 left of Claude Code's €50 a month."),
+        (POLICY, CAP_FULL, ask(1, "database", "S2"), "DENY", "€0.01 a month is more than the €0 left under your €70 cap for all agents."),
         (policy(max_per_hour=2), TWO_ASKS, ask(100, size="P1v3"), "DENY", "Claude Code may ask at most 2 times an hour."),
         (policy(max_per_hour=1), holding(("claude", "B1", 100, "server")), ask(100, size="B2"), "DENY", "Claude Code may ask at most 1 time an hour."),
         (POLICY, EMPTY, ask(agent_id="stranger"), "DENY", "This agent is not on your list."),
@@ -51,6 +85,16 @@ def test_the_words_of_every_answer(p: Policy, state: State, request_: Request, o
     assert d.outcome is Outcome[outcome]
     assert [r.message for r in d.reasons] == [words]
     assert d.hold_cents == (request_.monthly_cents if outcome != "DENY" else 0)
+
+
+def test_every_broken_rule_is_named_in_order() -> None:
+    d = decide(POLICY, EMPTY, ask(35_500, "gpu", "NC4as_T4_v3"), T0)
+    assert [(r.code, r.message) for r in d.reasons] == [
+        ("KIND_NOT_ALLOWED", "GPU machines are not on Claude Code's list (only databases and servers)."),
+        ("OVER_PER_RESOURCE", "€355 a month is over the €20 limit for any one thing."),
+        ("OVER_AGENT_LIMIT", "€355 a month is more than the €50 left of Claude Code's €50 a month."),
+        ("OVER_OWNER_CAP", "€355 a month is more than the €70 left under your €70 cap for all agents."),
+    ]
 
 
 ALLOWED = submit(POLICY, EMPTY, ask(900), T0, rid="a").state
