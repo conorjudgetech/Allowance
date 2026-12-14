@@ -146,6 +146,7 @@ class Record:
 @dataclass(frozen=True)
 class State:
     frozen: bool = False
+    paused: frozenset[str] = frozenset()
     records: Mapping[str, Record] = field(default_factory=dict)
 
 
@@ -206,7 +207,17 @@ class Unfreeze:
     pass
 
 
-Event = Submit | Approve | Decline | Cancel | Created | Failed | Released | Keep | Freeze | Unfreeze
+@dataclass(frozen=True)
+class Pause:
+    agent_id: str
+
+
+@dataclass(frozen=True)
+class Resume:
+    agent_id: str
+
+
+Event = Submit | Approve | Decline | Cancel | Created | Failed | Released | Keep | Freeze | Unfreeze | Pause | Resume
 
 
 @dataclass(frozen=True)

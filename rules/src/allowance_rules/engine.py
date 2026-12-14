@@ -20,12 +20,14 @@ from .model import (
     Freeze,
     Keep,
     Outcome,
+    Pause,
     Policy,
     Reason,
     Record,
     Released,
     Request,
     Result,
+    Resume,
     State,
     Status,
     Submit,
@@ -98,6 +100,12 @@ def apply_event(policy: Policy, state: State, event: Event, now: datetime) -> Re
     state = _expire(state, now)
     if isinstance(event, Freeze | Unfreeze):
         return Result(replace(state, frozen=isinstance(event, Freeze)), True)
+    if isinstance(event, Pause | Resume):
+        if policy.agent(event.agent_id) is None:
+            return _no(state, "UNKNOWN_AGENT", UNKNOWN)
+        on = isinstance(event, Pause)
+        paused = state.paused | {event.agent_id} if on else state.paused - {event.agent_id}
+        return Result(replace(state, paused=frozenset(paused)), True)
     record = state.records.get(event.request_id)
     if record is None:
         return _no(state, "UNKNOWN_REQUEST", f"There is no request {event.request_id}.")
@@ -242,6 +250,8 @@ def _refusals(policy: Policy, agent: AgentPolicy, state: State, request: Request
     amount, no = request.monthly_cents, []
     if state.frozen:
         no.append(Reason("FROZEN", "Every agent is stopped. Nothing can be created until you restart."))
+    if agent.agent_id in state.paused:
+        no.append(Reason("AGENT_PAUSED", f"{agent.name} is paused until you resume it."))
     if agent.valid_until is not None and now >= agent.valid_until:
         no.append(Reason("AGENT_EXPIRED", f"{agent.name}'s allowance has ended. Renew it to let it ask again."))
     if request.currency != CURRENCY:

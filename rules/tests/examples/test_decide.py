@@ -2,7 +2,7 @@ from dataclasses import replace
 
 import pytest
 
-from allowance_rules import Freeze, Outcome, State, apply_event, decide, room
+from allowance_rules import Freeze, Outcome, Pause, State, apply_event, decide, room
 from tests.helpers import CLAUDE, POLICY, T0, ask, later, policy, submit
 
 
@@ -72,6 +72,12 @@ def test_unknown_agent() -> None:
 def test_frozen_refuses_everything() -> None:
     s = apply_event(POLICY, State(), Freeze(), T0).state
     assert codes(decide(POLICY, s, ask(100), T0))[0] == "FROZEN"
+
+
+def test_paused_agent_is_refused_and_the_other_is_not() -> None:
+    s = apply_event(POLICY, State(), Pause("claude"), T0).state
+    assert "AGENT_PAUSED" in codes(decide(POLICY, s, ask(100), T0))
+    assert decide(POLICY, s, ask(100, agent_id="codex"), T0).outcome is Outcome.ALLOW
 
 
 def test_the_agent_limit_counts_running_and_waiting() -> None:

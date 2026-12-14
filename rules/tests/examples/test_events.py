@@ -9,8 +9,10 @@ from allowance_rules import (
     Failed,
     Freeze,
     Keep,
+    Pause,
     Policy,
     Released,
+    Resume,
     State,
     Status,
     Unfreeze,
@@ -113,6 +115,19 @@ def test_the_stop_switch_refuses_approving_creating_and_keeping() -> None:
     assert apply_event(POLICY, again, made("db", q), T0).ok
 
 
+def test_pause_and_resume() -> None:
+    s = apply_event(POLICY, State(), Pause("claude"), T0).state
+    assert s.paused == {"claude"}
+    assert apply_event(POLICY, s, Resume("claude"), T0).state.paused == frozenset()
+    assert apply_event(POLICY, s, Pause("nobody"), T0).reason.code == "UNKNOWN_AGENT"  # type: ignore[union-attr]
+
+
+def test_a_paused_agent_cannot_have_anything_approved() -> None:
+    _, s = pending()
+    s = apply_event(POLICY, s, Pause("claude"), T0).state
+    assert apply_event(POLICY, s, Approve("db"), T0).reason.code == "AGENT_PAUSED"  # type: ignore[union-attr]
+
+
 def test_unknown_and_duplicate_ids() -> None:
     _, s = pending()
     assert apply_event(POLICY, s, Approve("nope"), T0).reason.code == "UNKNOWN_REQUEST"  # type: ignore[union-attr]
@@ -140,6 +155,11 @@ def test_what_is_created_runs_for_the_agents_own_lease() -> None:
     assert s.records["s"].lease_until == later(days=4)
     removed = Policy(7_000, (CODEX,))
     assert apply_event(removed, s, Keep("s"), later(days=2)).state.records["s"].lease_until == later(days=9)
+
+
+def test_the_switches_always_work() -> None:
+    for event in (Freeze(), Unfreeze(), Pause("claude"), Resume("claude")):
+        assert apply_event(POLICY, State(), event, T0).ok
 
 
 def test_each_step_keeps_only_the_times_that_apply() -> None:
@@ -203,6 +223,13 @@ def test_the_owner_can_approve_a_smaller_size_instead() -> None:
     assert bigger.reason is not None and bigger.reason.code == "CREATE_MISMATCH"
     smaller = Created("db", "database", "Basic", q.region, 450)
     assert apply_event(POLICY, s, smaller, T0).state.records["db"].status is Status.CREATED
+
+
+def test_a_smaller_approval_is_checked_against_the_rules_too() -> None:
+    _, s = pending()
+    paused = apply_event(POLICY, s, Pause("claude"), T0).state
+    refused = apply_event(POLICY, paused, Approve("db", size="Basic", monthly_cents=450), T0)
+    assert refused.reason is not None and refused.reason.code == "AGENT_PAUSED"
 
 
 def test_a_smaller_size_may_cost_as_little_as_one_cent() -> None:
