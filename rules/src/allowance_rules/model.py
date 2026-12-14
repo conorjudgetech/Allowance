@@ -1,11 +1,31 @@
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from enum import StrEnum
 
 from .money import euro
 
 MAX_CENTS = 100_000
 DEFAULT_LEASE = timedelta(days=7)
 KINDS = frozenset({"server", "database", "gpu"})
+
+
+class Outcome(StrEnum):
+    ALLOW = "ALLOW"
+    ASK = "ASK"
+    DENY = "DENY"
+
+
+class Status(StrEnum):
+    PENDING = "PENDING"
+    APPROVED = "APPROVED"
+    CREATED = "CREATED"
+    RELEASED = "RELEASED"
+    DECLINED = "DECLINED"
+    EXPIRED = "EXPIRED"
+    CANCELLED = "CANCELLED"
+    DENIED = "DENIED"
+    FAILED = "FAILED"
 
 
 @dataclass(frozen=True)
@@ -73,3 +93,46 @@ class Policy:
             if a.valid_until is not None and a.valid_until.utcoffset() is None:
                 errors.append(f"{who}'s end date must include a time zone.")
         return errors
+
+
+@dataclass(frozen=True)
+class Request:
+    agent_id: str
+    kind: str
+    size: str
+    region: str
+    name: str
+    monthly_cents: int
+    idempotency_key: str
+    currency: str = "EUR"
+    reason: str = ""
+
+
+@dataclass(frozen=True)
+class Reason:
+    code: str
+    message: str
+
+
+@dataclass(frozen=True)
+class Decision:
+    outcome: Outcome
+    reasons: tuple[Reason, ...]
+    hold_cents: int
+    request_id: str | None = None
+    repeat: bool = False
+
+
+@dataclass(frozen=True)
+class Record:
+    request_id: str
+    request: Request
+    decision: Decision
+    status: Status
+    created_at: datetime
+    expires_at: datetime | None
+
+
+@dataclass(frozen=True)
+class State:
+    records: Mapping[str, Record] = field(default_factory=dict)

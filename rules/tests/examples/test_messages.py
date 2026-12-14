@@ -3,8 +3,32 @@ from datetime import timedelta
 
 import pytest
 
-from allowance_rules import AgentPolicy, Policy
-from tests.helpers import CLAUDE, T0
+from allowance_rules import AgentPolicy, Outcome, Policy, Request, State, decide
+from tests.helpers import CLAUDE, POLICY, T0, ask
+
+EMPTY = State()
+
+
+@pytest.mark.parametrize(
+    ("p", "state", "request_", "outcome", "words"),
+    [
+        (POLICY, EMPTY, ask(900), "ALLOW", "€9 a month is under the €10 you set for asking first, and within Claude Code's limits."),
+        (POLICY, EMPTY, ask(1_000), "ALLOW", "€10 a month is not over the €10 you set for asking first, and within Claude Code's limits."),
+        (POLICY, EMPTY, ask(1), "ALLOW", "€0.01 a month is under the €10 you set for asking first, and within Claude Code's limits."),
+        (POLICY, EMPTY, ask(1_380, "database", "S0"), "ASK", "€13.80 a month is over the €10 you set for asking first, so it waits for your yes."),
+        (POLICY, EMPTY, ask(agent_id="stranger"), "DENY", "This agent is not on your list."),
+    ],
+)  # fmt: skip
+def test_the_words_of_every_answer(p: Policy, state: State, request_: Request, outcome: str, words: str) -> None:
+    d = decide(p, state, request_, T0)
+    assert d.outcome is Outcome[outcome]
+    assert [r.message for r in d.reasons] == [words]
+    assert d.hold_cents == (request_.monthly_cents if outcome != "DENY" else 0)
+
+
+def test_the_engine_never_guesses_a_time_zone() -> None:
+    with pytest.raises(ValueError, match=r"^time must be an aware datetime; the engine never guesses a time zone$"):
+        decide(POLICY, EMPTY, ask(), T0.replace(tzinfo=None))
 
 
 @pytest.mark.parametrize(
