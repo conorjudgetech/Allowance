@@ -1,0 +1,75 @@
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+from .money import euro
+
+MAX_CENTS = 100_000
+DEFAULT_LEASE = timedelta(days=7)
+KINDS = frozenset({"server", "database", "gpu"})
+
+
+@dataclass(frozen=True)
+class AgentPolicy:
+    agent_id: str
+    name: str
+    monthly_limit_cents: int
+    per_resource_limit_cents: int
+    ask_above_cents: int
+    kinds: frozenset[str]
+    max_per_hour: int = 10
+    loop_limit: int = 3
+    loop_window: timedelta = timedelta(minutes=10)
+    lease: timedelta = DEFAULT_LEASE
+    valid_until: datetime | None = None
+
+
+@dataclass(frozen=True)
+class Policy:
+    monthly_cap_cents: int
+    agents: tuple[AgentPolicy, ...]
+
+    def agent(self, agent_id: str) -> AgentPolicy | None:
+        return next((a for a in self.agents if a.agent_id == agent_id), None)
+
+    def validate(self) -> list[str]:
+        errors: list[str] = []
+
+        def cents(value: object, what: str) -> bool:
+            ok = type(value) is int and 0 <= value <= MAX_CENTS
+            if not ok:
+                errors.append(f"{what} must be a whole number of cents from €0 to {euro(MAX_CENTS)}.")
+            return ok
+
+        cents(self.monthly_cap_cents, "The monthly cap")
+        seen: set[str] = set()
+        for a in self.agents:
+            who = a.name.strip() or a.agent_id or "An agent"
+            if not a.agent_id or not a.name.strip():
+                errors.append("Every agent needs an id and a name.")
+            if a.agent_id in seen:
+                errors.append(f"Each agent may appear only once: {a.agent_id} appears twice.")
+            seen.add(a.agent_id)
+            limits = [
+                cents(a.monthly_limit_cents, f"{who}'s monthly limit"),
+                cents(a.per_resource_limit_cents, f"{who}'s limit for one thing"),
+                cents(a.ask_above_cents, f"{who}'s ask-first amount"),
+            ]
+            if all(limits) and not a.ask_above_cents <= a.per_resource_limit_cents <= a.monthly_limit_cents:
+                errors.append(
+                    f"For {who}, asking first must start at or below the limit for one thing, and that must be at or "
+                    "below the monthly limit."
+                )
+            if not a.kinds <= KINDS:
+                unknown = ", ".join(sorted(a.kinds - KINDS))
+                errors.append(f"{who} lists kinds that do not exist: {unknown}.")
+            if type(a.max_per_hour) is not int or not 0 <= a.max_per_hour <= 1000:
+                errors.append(f"{who} may make from 0 to 1,000 asks an hour.")
+            if type(a.loop_limit) is not int or not 2 <= a.loop_limit <= 100:
+                errors.append(f"{who}'s loop limit must be from 2 to 100 asks.")
+            if not timedelta(minutes=1) <= a.loop_window <= timedelta(days=1):
+                errors.append(f"{who}'s loop window must be from a minute to a day.")
+            if not timedelta(hours=1) <= a.lease <= timedelta(days=90):
+                errors.append(f"What {who} creates must expire after an hour to 90 days.")
+            if a.valid_until is not None and a.valid_until.utcoffset() is None:
+                errors.append(f"{who}'s end date must include a time zone.")
+        return errors

@@ -59,6 +59,9 @@ target-version = "py312"
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "PT"]
 ignore = ["PT018"]
 
+[tool.ruff.lint.per-file-ignores]
+"tests/examples/test_messages.py" = ["E501"]
+
 [tool.ruff.lint.isort]
 known-first-party = ["allowance_rules", "tests"]
 split-on-trailing-comma = false
