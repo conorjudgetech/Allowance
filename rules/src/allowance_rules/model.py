@@ -135,6 +135,7 @@ class Record:
     status: Status
     created_at: datetime
     expires_at: datetime | None
+    lease_until: datetime | None = None
     approved: Request | None = None
 
     @property
@@ -170,7 +171,21 @@ class Cancel:
     request_id: str
 
 
-Event = Submit | Approve | Decline | Cancel
+@dataclass(frozen=True)
+class Created:
+    request_id: str
+    kind: str
+    size: str
+    region: str
+    monthly_cents: int
+
+
+@dataclass(frozen=True)
+class Failed:
+    request_id: str
+
+
+Event = Submit | Approve | Decline | Cancel | Created | Failed
 
 
 @dataclass(frozen=True)

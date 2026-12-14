@@ -2,7 +2,7 @@ from dataclasses import replace
 
 import pytest
 
-from allowance_rules import Outcome, State, decide, room
+from allowance_rules import Outcome, State, apply_event, decide, room
 from tests.helpers import CLAUDE, POLICY, T0, ask, later, policy, submit
 
 
@@ -115,6 +115,33 @@ def test_a_rule_change_does_not_apply_to_what_is_already_running() -> None:
         POLICY, agents=(replace(CLAUDE, monthly_limit_cents=800, per_resource_limit_cents=800, ask_above_cents=0),)
     )
     assert room(tighter, s, "claude", T0) == 0
+
+
+def test_usage_splits_running_from_waiting() -> None:
+    from allowance_rules import Approve, Created, usage
+
+    q = ask(900)
+    s = submit(POLICY, State(), q, rid="srv").state
+    s = apply_event(POLICY, s, Created("srv", q.kind, q.size, q.region, q.monthly_cents), T0).state
+    s = submit(POLICY, s, ask(1_320, kind="database", size="S0"), rid="db").state
+    assert usage(s, T0) == (900, 1_320)
+    assert usage(s, T0, "claude") == (900, 1_320) and usage(s, T0, "codex") == (0, 0)
+    s = apply_event(POLICY, s, Approve("db"), T0).state
+    assert usage(s, later(minutes=11)) == (900, 0)
+    assert room(POLICY, s, "nobody", T0) == 0
+
+
+def test_usage_adds_up_everything_running_and_waiting() -> None:
+    from allowance_rules import Created, usage
+
+    s = State()
+    for rid, size in (("a", "B1"), ("b", "B2")):
+        q = ask(900, size=size)
+        s = submit(POLICY, s, q, rid=rid).state
+        s = apply_event(POLICY, s, Created(rid, q.kind, q.size, q.region, 900), T0).state
+    for rid, size in (("c", "S0"), ("d", "Basic")):
+        s = submit(POLICY, s, ask(1_100, kind="database", size=size), rid=rid).state
+    assert usage(s, T0) == (1_800, 2_200)
 
 
 def test_room_is_the_smaller_of_the_agents_room_and_the_owners() -> None:

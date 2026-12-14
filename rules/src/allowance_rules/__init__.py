@@ -1,7 +1,7 @@
 __version__ = "1.0.0"
 
 from .clock import DUBLIN, to_utc
-from .engine import KIND_WORDS, STATUS_FOR, TTL, apply_event, decide, room
+from .engine import KIND_WORDS, STATUS_FOR, TTL, Usage, apply_event, decide, room, usage
 from .model import (
     HOLDING,
     KINDS,
@@ -10,9 +10,11 @@ from .model import (
     AgentPolicy,
     Approve,
     Cancel,
+    Created,
     Decision,
     Decline,
     Event,
+    Failed,
     Outcome,
     Policy,
     Reason,
@@ -37,9 +39,11 @@ __all__ = [
     "AgentPolicy",
     "Approve",
     "Cancel",
+    "Created",
     "Decision",
     "Decline",
     "Event",
+    "Failed",
     "Outcome",
     "Policy",
     "Reason",
@@ -49,10 +53,12 @@ __all__ = [
     "State",
     "Status",
     "Submit",
+    "Usage",
     "apply_event",
     "decide",
     "euro",
     "per_day",
     "room",
     "to_utc",
+    "usage",
 ]

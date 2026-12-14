@@ -7,8 +7,11 @@ import pytest
 from allowance_rules import (
     AgentPolicy,
     Approve,
+    Cancel,
+    Created,
     Decline,
     Event,
+    Failed,
     Outcome,
     Policy,
     Request,
@@ -112,6 +115,7 @@ def test_every_broken_rule_is_named_in_order() -> None:
 
 WAITING = submit(POLICY, EMPTY, ask(1_380, "database", "S0"), T0, rid="p").state
 ALLOWED = submit(POLICY, EMPTY, ask(900), T0, rid="a").state
+RUNNING = apply_event(POLICY, ALLOWED, Created("a", "server", "B1", "northeurope", 900), T0).state
 NO_CODEX = Policy(7_000, (CODEX,))
 
 
@@ -129,7 +133,17 @@ NO_CODEX = Policy(7_000, (CODEX,))
         (NO_CODEX, WAITING, Approve("p"), T0, "UNKNOWN_AGENT", "This agent is not on your list."),
         (policy(valid_until=later(minutes=5)), WAITING, Approve("p"), later(minutes=5), "AGENT_EXPIRED", "Claude Code's allowance has ended. Renew it to let it ask again."),
         (policy(monthly_limit_cents=1_000), WAITING, Approve("p"), T0, "OVER_AGENT_LIMIT", "€13.80 a month is more than the €10 left of Claude Code's €10 a month."),
+        (POLICY, WAITING, Created("p", "database", "S0", "northeurope", 1_380), T0, "NOT_APPROVED", "Only an approved request can be created; this one is pending."),
+        (policy(valid_until=later(minutes=5)), ALLOWED, Created("a", "server", "B1", "northeurope", 900), later(minutes=5), "AGENT_EXPIRED", "Claude Code's allowance has ended. Renew it to let it ask again."),
+        (POLICY, ALLOWED, Created("a", "database", "B1", "northeurope", 900), T0, "CREATE_MISMATCH", "What was created (database B1 in northeurope at €9 a month) is not what was approved (server B1 in northeurope at €9 a month)."),
+        (POLICY, ALLOWED, Created("a", "server", "B2", "northeurope", 900), T0, "CREATE_MISMATCH", "What was created (server B2 in northeurope at €9 a month) is not what was approved (server B1 in northeurope at €9 a month)."),
+        (POLICY, ALLOWED, Created("a", "server", "B1", "westeurope", 900), T0, "CREATE_MISMATCH", "What was created (server B1 in westeurope at €9 a month) is not what was approved (server B1 in northeurope at €9 a month)."),
+        (POLICY, ALLOWED, Created("a", "server", "B1", "northeurope", 901), T0, "CREATE_MISMATCH", "What was created (server B1 in northeurope at €9.01 a month) is not what was approved (server B1 in northeurope at €9 a month)."),
+        (policy(ask_above_cents=500), ALLOWED, Created("a", "server", "B1", "northeurope", 900), T0, "ASK_ABOVE", "€9 a month is now over the €5 you set for asking first, so Claude Code must ask again for your yes."),
+        (NO_CODEX, ALLOWED, Created("a", "server", "B1", "northeurope", 900), T0, "UNKNOWN_AGENT", "This agent is not on your list."),
+        (POLICY, WAITING, Failed("p"), T0, "NOT_APPROVED", "Only a request being created can fail; this one is pending."),
         (POLICY, ALLOWED, Decline("a"), T0, "NOT_ALLOWED_NOW", "This request is already approved."),
+        (POLICY, RUNNING, Cancel("a"), T0, "NOT_ALLOWED_NOW", "This request is already created."),
         (POLICY, ALLOWED, Submit(ask(900, size="B2"), "a"), T0, "DUPLICATE_ID", "The request id a is already used."),
     ],
 )  # fmt: skip
@@ -146,6 +160,7 @@ def test_a_refused_event_says_why_and_changes_nothing(
     ("state", "event", "rid", "code", "words"),
     [
         (WAITING, Approve("p"), "p", "EXPIRED", "This request expired before it was approved. Nothing was created."),
+        (ALLOWED, Created("a", "server", "B1", "northeurope", 900), "a", "EXPIRED", "This request expired before it was created. Delete what was made."),
     ],
 )  # fmt: skip
 def test_ten_minutes_later_a_waiting_request_has_expired(

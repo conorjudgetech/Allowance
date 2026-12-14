@@ -2,17 +2,21 @@ from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from datetime import datetime, timedelta
 from types import MappingProxyType
+from typing import NamedTuple
 
 from .clock import to_utc
 from .model import (
+    DEFAULT_LEASE,
     HOLDING,
     WAITING,
     AgentPolicy,
     Approve,
     Cancel,
+    Created,
     Decision,
     Decline,
     Event,
+    Failed,
     Outcome,
     Policy,
     Reason,
@@ -33,6 +37,23 @@ STATUS_FOR: Mapping[Outcome, Status] = MappingProxyType(
 UNKNOWN = "This agent is not on your list."
 NO_CURRENCY = "Prices must be in euro; this ask gave no currency."
 KIND_WORDS: Mapping[str, str] = MappingProxyType({"server": "servers", "database": "databases", "gpu": "GPU machines"})
+
+
+class Usage(NamedTuple):
+    running_cents: int
+    waiting_cents: int
+
+
+def usage(state: State, now: datetime, agent_id: str | None = None) -> Usage:
+    state = _expire(state, to_utc(now))
+    running = waiting = 0
+    for r in state.records.values():
+        if agent_id in (None, r.request.agent_id):
+            if r.status is Status.CREATED:
+                running += r.terms.monthly_cents
+            elif r.status in WAITING:
+                waiting += r.terms.monthly_cents
+    return Usage(running, waiting)
 
 
 def room(policy: Policy, state: State, agent_id: str, now: datetime) -> int:
@@ -94,6 +115,29 @@ def apply_event(policy: Policy, state: State, event: Event, now: datetime) -> Re
             if (no := _no_longer(policy, state, record, now)) is not None:
                 return Result(state, False, no)
             return _ok(state, replace(record, status=Status.APPROVED, expires_at=now + TTL))
+        case Created(_, kind, size, region, amount):
+            if status is Status.EXPIRED:
+                return _no(state, "EXPIRED", "This request expired before it was created. Delete what was made.")
+            if status is not Status.APPROVED:
+                return _no(
+                    state, "NOT_APPROVED", f"Only an approved request can be created; this one is {status.lower()}."
+                )
+            r = record.terms
+            if (kind, size, region, amount) != (r.kind, r.size, r.region, r.monthly_cents):
+                made, approved = _terms(kind, size, region, amount), _terms(r.kind, r.size, r.region, r.monthly_cents)
+                return _no(
+                    state, "CREATE_MISMATCH", f"What was created ({made}) is not what was approved ({approved})."
+                )
+            if (no := _no_longer(policy, state, record, now)) is not None:
+                return Result(state, False, no)
+            lease_until = now + _lease(policy, r.agent_id)
+            return _ok(state, replace(record, status=Status.CREATED, expires_at=None, lease_until=lease_until))
+        case Failed():
+            if status is not Status.APPROVED:
+                return _no(
+                    state, "NOT_APPROVED", f"Only a request being created can fail; this one is {status.lower()}."
+                )
+            return _ok(state, replace(record, status=Status.FAILED, expires_at=None))
         case Decline() | Cancel():
             to, allowed = (
                 (Status.DECLINED, {Status.PENDING}) if isinstance(event, Decline) else (Status.CANCELLED, WAITING)
@@ -138,6 +182,10 @@ def _find(state: State, agent_id: str, key: str) -> Record | None:
     return next(
         (r for r in state.records.values() if (r.request.agent_id, r.request.idempotency_key) == (agent_id, key)), None
     )
+
+
+def _terms(kind: str, size: str, region: str, amount: int) -> str:
+    return f"{kind} {size} in {region} at {euro(amount)} a month"
 
 
 def _no(state: State, code: str, message: str) -> Result:
@@ -215,6 +263,11 @@ def _asking_too_much(agent: AgentPolicy, state: State, request: Request, now: da
     if recent >= agent.max_per_hour:
         no.append(Reason("RATE_LIMIT", f"{agent.name} may ask at most {count(agent.max_per_hour, 'time')} an hour."))
     return no
+
+
+def _lease(policy: Policy, agent_id: str) -> timedelta:
+    agent = policy.agent(agent_id)
+    return agent.lease if agent is not None else DEFAULT_LEASE
 
 
 def count(n: int, word: str) -> str:
