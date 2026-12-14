@@ -10,24 +10,27 @@ def render_sentence(agent: AgentPolicy) -> str:
     monthly, per, ask = (
         euro(c) for c in (agent.monthly_limit_cents, agent.per_resource_limit_cents, agent.ask_above_cents)
     )
-    parts = [f"{agent.name} may run up to {monthly} a month on Azure, at most {per} for any one thing."]
     if agent.ask_above_cents == 0:
-        parts.append("Ask me about everything.")
+        approval = "approval for everything"
     elif agent.ask_above_cents >= agent.per_resource_limit_cents:
-        parts.append("No need to ask me first.")
+        approval = "no approval needed"
     else:
-        parts.append(f"Ask me above {ask}.")
+        approval = f"approval above {ask}"
     kinds = listed(KIND_WORDS[k] for k in agent.kinds)
-    parts.append(f"Only {kinds}." if kinds else "Nothing may be created.")
     if agent.lease < timedelta(days=1):
         span = count(agent.lease // timedelta(hours=1), "hour")
     else:
         span = count(-(-agent.lease // timedelta(days=1)), "day")
-    parts.append(f"What it creates expires after {span} unless I keep it.")
     minutes = agent.loop_window // timedelta(minutes=1)
-    parts.append(f"Pause it if it asks for the same thing {agent.loop_limit} times in {count(minutes, 'minute')}.")
-    parts.append(f"At most {count(agent.max_per_hour, 'ask')} an hour.")
+    parts = [
+        f"Up to {monthly} a month and {per} per resource",
+        approval,
+        f"{kinds} only" if kinds else "nothing allowed",
+        f"deleted after {span}",
+        f"at most {count(agent.max_per_hour, 'request')} an hour",
+        f"paused after {agent.loop_limit} repeats in {count(minutes, 'minute')}",
+    ]
     if agent.valid_until is not None:
         local = to_utc(agent.valid_until).astimezone(DUBLIN)
-        parts.append(f"Until {local:%a} {local.day} {local:%b %Y, %H:%M} Dublin time.")
-    return " ".join(parts)
+        parts.append(f"until {local.day} {local:%b %Y, %H:%M}")
+    return ", ".join(parts) + "."

@@ -56,7 +56,7 @@ jobs:
           working-directory: rules
       - run: uv sync --locked
       # See also: https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#adding-a-job-summary
-      - name: Examples and property tests (Hypothesis), with the branch-coverage gate
+      - name: Run tests
         shell: bash
         run: |
           uv run pytest --cov --cov-report=term-missing | tee pytest.txt

@@ -19,7 +19,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     # See also: https://docs.python.org/3/library/argparse.html#subcommands
     commands = parser.add_subparsers(dest="command", required=True)
-    explain = commands.add_parser("explain", help="explain the decision for one ask")
+    explain = commands.add_parser("explain", help="explain the decision for one request")
     explain.add_argument("policy", type=Path)
     explain.add_argument("request", type=Path)
     args = parser.parse_args(argv)

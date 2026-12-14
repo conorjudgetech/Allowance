@@ -23,45 +23,41 @@ def test_per_day(monthly: int, daily: int) -> None:
 
 def test_the_demo_sentence() -> None:
     assert render_sentence(CLAUDE) == (
-        "Claude Code may run up to €50 a month on Azure, at most €20 for any one thing. Ask me above €10. "
-        "Only databases and servers. What it creates expires after 7 days unless I keep it. "
-        "Pause it if it asks for the same thing 3 times in 10 minutes. At most 10 asks an hour."
+        "Up to €50 a month and €20 per resource, approval above €10, databases and servers only, "
+        "deleted after 7 days, at most 10 requests an hour, paused after 3 repeats in 10 minutes."
     )
 
 
 def test_sentence_variants() -> None:
     def says(words: str, **change: object) -> bool:
-        return f" {words} " in f" {render_sentence(replace(CLAUDE, **change))} "  # type: ignore[arg-type]
+        return f" {words}," in f" {render_sentence(replace(CLAUDE, **change))}"  # type: ignore[arg-type]
 
-    assert says("Ask me about everything.", ask_above_cents=0)
-    assert says("No need to ask me first.", ask_above_cents=2_000)
-    assert says("Nothing may be created.", kinds=frozenset())
-    assert "expires after 12 hours" in render_sentence(replace(CLAUDE, lease=timedelta(hours=12)))
-    assert "At most 1 ask an hour." in render_sentence(replace(CLAUDE, max_per_hour=1))
+    assert says("approval for everything", ask_above_cents=0)
+    assert says("no approval needed", ask_above_cents=2_000)
+    assert says("nothing allowed", kinds=frozenset())
+    assert "deleted after 12 hours" in render_sentence(replace(CLAUDE, lease=timedelta(hours=12)))
+    assert "at most 1 request an hour" in render_sentence(replace(CLAUDE, max_per_hour=1))
     every = render_sentence(replace(CLAUDE, kinds=frozenset({"gpu", "server", "database"})))
-    assert "Only GPU machines, databases and servers." in every
+    assert "GPU machines, databases and servers only" in every
     until = datetime(2026, 12, 16, 17, 0, tzinfo=UTC)
-    assert render_sentence(replace(CLAUDE, valid_until=until)).endswith("Until Wed 16 Dec 2026, 17:00 Dublin time.")
+    assert render_sentence(replace(CLAUDE, valid_until=until)).endswith(", until 16 Dec 2026, 17:00.")
     summer = datetime(2027, 6, 30, 17, 0, tzinfo=UTC)
-    assert render_sentence(replace(CLAUDE, valid_until=summer)).endswith("Until Wed 30 Jun 2027, 18:00 Dublin time.")
+    assert render_sentence(replace(CLAUDE, valid_until=summer)).endswith(", until 30 Jun 2027, 18:00.")
 
 
 @pytest.mark.parametrize(
     ("change", "words"),
     [
-        ({"lease": timedelta(hours=1)}, "What it creates expires after 1 hour unless I keep it."),
-        ({"lease": timedelta(minutes=90)}, "What it creates expires after 1 hour unless I keep it."),
-        ({"lease": timedelta(hours=23)}, "What it creates expires after 23 hours unless I keep it."),
-        ({"lease": timedelta(days=1)}, "What it creates expires after 1 day unless I keep it."),
-        ({"lease": timedelta(hours=36)}, "What it creates expires after 2 days unless I keep it."),
-        ({"lease": timedelta(days=90)}, "What it creates expires after 90 days unless I keep it."),
-        ({"loop_window": timedelta(seconds=90)}, "Pause it if it asks for the same thing 3 times in 1 minute."),
-        (
-            {"loop_window": timedelta(hours=2), "loop_limit": 4},
-            "Pause it if it asks for the same thing 4 times in 120 minutes.",
-        ),
-        ({"ask_above_cents": 1_999}, "Ask me above €19.99."),
-        ({"max_per_hour": 0}, "At most 0 asks an hour."),
+        ({"lease": timedelta(hours=1)}, "deleted after 1 hour,"),
+        ({"lease": timedelta(minutes=90)}, "deleted after 1 hour,"),
+        ({"lease": timedelta(hours=23)}, "deleted after 23 hours,"),
+        ({"lease": timedelta(days=1)}, "deleted after 1 day,"),
+        ({"lease": timedelta(hours=36)}, "deleted after 2 days,"),
+        ({"lease": timedelta(days=90)}, "deleted after 90 days,"),
+        ({"loop_window": timedelta(seconds=90)}, "paused after 3 repeats in 1 minute."),
+        ({"loop_window": timedelta(hours=2), "loop_limit": 4}, "paused after 4 repeats in 120 minutes."),
+        ({"ask_above_cents": 1_999}, "approval above €19.99,"),
+        ({"max_per_hour": 0}, "at most 0 requests an hour,"),
     ],
 )
 def test_each_rule_in_words(change: dict, words: str) -> None:  # type: ignore[type-arg]

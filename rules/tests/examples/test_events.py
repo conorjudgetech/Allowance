@@ -60,7 +60,7 @@ def test_created_must_match_what_was_approved() -> None:
     wrong = Created("db", "database", "S2", "northeurope", 1_320)
     r = apply_event(POLICY, s, wrong, T0)
     assert not r.ok and r.reason.code == "CREATE_MISMATCH"  # type: ignore[union-attr]
-    assert "What was created (database S2 in northeurope at €13.20 a month)" in r.reason.message  # type: ignore[union-attr]
+    assert "Created database S2 in northeurope at €13.20 a month" in r.reason.message  # type: ignore[union-attr]
 
 
 def test_nothing_is_created_without_approval_or_after_expiry() -> None:

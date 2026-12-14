@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "allowance-rules"
 dynamic = ["version"]
-description = "The rules engine behind Allowance: a budget AI agents cannot break in the cloud. Allow, ask you or refuse. Pure Python, no I/O, no clock."
+description = "Spending rules for AI agents: allow, ask or refuse."
 authors = [{ name = "Conor" }]
 requires-python = ">=3.12"
 dependencies = ["tzdata==2026.6"]

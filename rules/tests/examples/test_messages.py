@@ -74,34 +74,34 @@ EVERY_KIND = replace(CLAUDE, kinds=frozenset({"server", "database", "gpu"}))
 @pytest.mark.parametrize(
     ("p", "state", "request_", "outcome", "words"),
     [
-        (POLICY, EMPTY, ask(900), "ALLOW", "€9 a month is under the €10 you set for asking first, and within Claude Code's limits."),
-        (POLICY, EMPTY, ask(1_000), "ALLOW", "€10 a month is not over the €10 you set for asking first, and within Claude Code's limits."),
-        (POLICY, EMPTY, ask(1), "ALLOW", "€0.01 a month is under the €10 you set for asking first, and within Claude Code's limits."),
-        (POLICY, EMPTY, ask(1_380, "database", "S0"), "ASK", "€13.80 a month is over the €10 you set for asking first, so it waits for your yes."),
-        (POLICY, State(frozen=True), ask(), "DENY", "Every agent is stopped. Nothing can be created until you restart."),
-        (POLICY, State(paused=frozenset({"claude"})), ask(), "DENY", "Claude Code is paused until you resume it."),
-        (policy(valid_until=T0), EMPTY, ask(), "DENY", "Claude Code's allowance has ended. Renew it to let it ask again."),
+        (POLICY, EMPTY, ask(900), "ALLOW", "€9 a month is within the limits."),
+        (POLICY, EMPTY, ask(1_000), "ALLOW", "€10 a month is within the limits."),
+        (POLICY, EMPTY, ask(1), "ALLOW", "€0.01 a month is within the limits."),
+        (POLICY, EMPTY, ask(1_380, "database", "S0"), "ASK", "Requests over €10 a month need your approval."),
+        (POLICY, State(frozen=True), ask(), "DENY", "All agents are stopped."),
+        (POLICY, State(paused=frozenset({"claude"})), ask(), "DENY", "Claude Code is paused."),
+        (policy(valid_until=T0), EMPTY, ask(), "DENY", "Claude Code's rules have expired."),
         (POLICY, EMPTY, ask(currency="USD"), "DENY", "Prices must be in euro, not USD."),
-        (POLICY, EMPTY, ask(currency=""), "DENY", "Prices must be in euro; this ask gave no currency."),
-        (POLICY, EMPTY, ask(9.5), "DENY", "The price must be a whole number of cents, at least one."),  # type: ignore[arg-type]
-        (POLICY, EMPTY, ask(99_999.5), "DENY", "The price must be a whole number of cents, at least one."),  # type: ignore[arg-type]
-        (POLICY, EMPTY, ask(Decimal(900)), "DENY", "The price must be a whole number of cents, at least one."),  # type: ignore[arg-type]
-        (POLICY, EMPTY, ask(0), "DENY", "The price must be at least one cent."),
-        (POLICY, EMPTY, ask(-5), "DENY", "The price must be at least one cent."),
-        (POLICY, EMPTY, ask(900, "gpu", "NC4as_T4_v3"), "DENY", "GPU machines are not on Claude Code's list (only databases and servers)."),
-        (Policy(7_000, (EVERY_KIND,)), EMPTY, ask(900, "kubernetes", "x"), "DENY", "Kubernetes are not on Claude Code's list (only GPU machines, databases and servers)."),
-        (Policy(7_000, (replace(CLAUDE, kinds=frozenset({"server"})),)), EMPTY, ask(900, "database", "S0"), "DENY", "Databases are not on Claude Code's list (only servers)."),
-        (Policy(7_000, (replace(CLAUDE, kinds=frozenset()),)), EMPTY, ask(900), "DENY", "Servers are not on Claude Code's list (only nothing)."),
-        (POLICY, EMPTY, ask(2_001), "DENY", "€20.01 a month is over the €20 limit for any one thing."),
-        (POLICY, NEARLY_FULL, ask(900, size="X"), "DENY", "€9 a month is more than the €5 left of Claude Code's €50 a month."),
-        (POLICY, CAP_NEARLY_FULL, ask(900, "database", "S0"), "DENY", "€9 a month is more than the €4 left under your €70 cap for all agents."),
-        (POLICY, CAP_NEARLY_FULL, ask(400, "database", "S0"), "ALLOW", "€4 a month is under the €10 you set for asking first, and within Claude Code's limits."),
-        (POLICY, AGENT_FULL, ask(1, "database", "S2"), "DENY", "€0.01 a month is more than the €0 left of Claude Code's €50 a month."),
-        (POLICY, CAP_FULL, ask(1, "database", "S2"), "DENY", "€0.01 a month is more than the €0 left under your €70 cap for all agents."),
-        (policy(max_per_hour=2), TWO_ASKS, ask(100, size="P1v3"), "DENY", "Claude Code may ask at most 2 times an hour."),
-        (policy(max_per_hour=1), holding(("claude", "B1", 100, "server")), ask(100, size="B2"), "DENY", "Claude Code may ask at most 1 time an hour."),
-        (POLICY, TWO_S0, ask(1_380, "database", "S0"), "DENY", "Claude Code has asked for this S0 3 times in 10 minutes. It looks stuck in a loop, so it is paused."),
-        (POLICY, EMPTY, ask(agent_id="stranger"), "DENY", "This agent is not on your list."),
+        (POLICY, EMPTY, ask(currency=""), "DENY", "Prices must be in euro."),
+        (POLICY, EMPTY, ask(9.5), "DENY", "The price must be a whole number of cents."),  # type: ignore[arg-type]
+        (POLICY, EMPTY, ask(99_999.5), "DENY", "The price must be a whole number of cents."),  # type: ignore[arg-type]
+        (POLICY, EMPTY, ask(Decimal(900)), "DENY", "The price must be a whole number of cents."),  # type: ignore[arg-type]
+        (POLICY, EMPTY, ask(0), "DENY", "The price must be at least 1 cent."),
+        (POLICY, EMPTY, ask(-5), "DENY", "The price must be at least 1 cent."),
+        (POLICY, EMPTY, ask(900, "gpu", "NC4as_T4_v3"), "DENY", "GPU machines are not allowed for Claude Code."),
+        (Policy(7_000, (EVERY_KIND,)), EMPTY, ask(900, "kubernetes", "x"), "DENY", "Kubernetes are not allowed for Claude Code."),
+        (Policy(7_000, (replace(CLAUDE, kinds=frozenset({"server"})),)), EMPTY, ask(900, "database", "S0"), "DENY", "Databases are not allowed for Claude Code."),
+        (Policy(7_000, (replace(CLAUDE, kinds=frozenset()),)), EMPTY, ask(900), "DENY", "Servers are not allowed for Claude Code."),
+        (POLICY, EMPTY, ask(2_001), "DENY", "€20.01 a month is over the €20 limit per resource."),
+        (POLICY, NEARLY_FULL, ask(900, size="X"), "DENY", "Over Claude Code's monthly limit: €5 of €50 left."),
+        (POLICY, CAP_NEARLY_FULL, ask(900, "database", "S0"), "DENY", "Over your monthly cap: €4 of €70 left."),
+        (POLICY, CAP_NEARLY_FULL, ask(400, "database", "S0"), "ALLOW", "€4 a month is within the limits."),
+        (POLICY, AGENT_FULL, ask(1, "database", "S2"), "DENY", "Over Claude Code's monthly limit: €0 of €50 left."),
+        (POLICY, CAP_FULL, ask(1, "database", "S2"), "DENY", "Over your monthly cap: €0 of €70 left."),
+        (policy(max_per_hour=2), TWO_ASKS, ask(100, size="P1v3"), "DENY", "Limit reached: 2 requests an hour."),
+        (policy(max_per_hour=1), holding(("claude", "B1", 100, "server")), ask(100, size="B2"), "DENY", "Limit reached: 1 request an hour."),
+        (POLICY, TWO_S0, ask(1_380, "database", "S0"), "DENY", "Paused: it kept asking for the same thing."),
+        (POLICY, EMPTY, ask(agent_id="stranger"), "DENY", "Unknown agent."),
     ],
 )  # fmt: skip
 def test_the_words_of_every_answer(p: Policy, state: State, request_: Request, outcome: str, words: str) -> None:
@@ -114,10 +114,10 @@ def test_the_words_of_every_answer(p: Policy, state: State, request_: Request, o
 def test_every_broken_rule_is_named_in_order() -> None:
     d = decide(POLICY, EMPTY, ask(35_500, "gpu", "NC4as_T4_v3"), T0)
     assert [(r.code, r.message) for r in d.reasons] == [
-        ("KIND_NOT_ALLOWED", "GPU machines are not on Claude Code's list (only databases and servers)."),
-        ("OVER_PER_RESOURCE", "€355 a month is over the €20 limit for any one thing."),
-        ("OVER_AGENT_LIMIT", "€355 a month is more than the €50 left of Claude Code's €50 a month."),
-        ("OVER_OWNER_CAP", "€355 a month is more than the €70 left under your €70 cap for all agents."),
+        ("KIND_NOT_ALLOWED", "GPU machines are not allowed for Claude Code."),
+        ("OVER_PER_RESOURCE", "€355 a month is over the €20 limit per resource."),
+        ("OVER_AGENT_LIMIT", "Over Claude Code's monthly limit: €50 of €50 left."),
+        ("OVER_OWNER_CAP", "Over your monthly cap: €70 of €70 left."),
     ]
 
 
@@ -130,37 +130,37 @@ NO_CODEX = Policy(7_000, (CODEX,))
 @pytest.mark.parametrize(
     ("p", "state", "event", "at", "code", "words"),
     [
-        (POLICY, WAITING, Approve("nope"), T0, "UNKNOWN_REQUEST", "There is no request nope."),
-        (POLICY, replace(WAITING, frozen=True), Approve("p"), T0, "FROZEN", "Everything is stopped. Restart before approving."),
-        (POLICY, ALLOWED, Approve("a"), T0, "NOT_PENDING", "This request is approved, not waiting for you."),
-        (POLICY, WAITING, Approve("p", size="S2", monthly_cents=6_900), T0, "NOT_SMALLER", "Only a smaller size can be approved instead, for less than €13.80 a month."),
-        (POLICY, WAITING, Approve("p", size="S0", monthly_cents=1_380), T0, "NOT_SMALLER", "Only a smaller size can be approved instead, for less than €13.80 a month."),
-        (POLICY, WAITING, Approve("p", size="Basic"), T0, "NOT_SMALLER", "Only a smaller size can be approved instead, for less than €13.80 a month."),
-        (POLICY, WAITING, Approve("p", monthly_cents=450), T0, "NOT_SMALLER", "Only a smaller size can be approved instead, for less than €13.80 a month."),
-        (POLICY, WAITING, Approve("p", size="Basic", monthly_cents=0), T0, "NOT_SMALLER", "Only a smaller size can be approved instead, for less than €13.80 a month."),
-        (POLICY, WAITING, Approve("p", size="Basic", monthly_cents=4.5), T0, "NOT_SMALLER", "Only a smaller size can be approved instead, for less than €13.80 a month."),  # type: ignore[arg-type]
-        (POLICY, replace(WAITING, paused=frozenset({"claude"})), Approve("p"), T0, "AGENT_PAUSED", "Claude Code is paused until you resume it."),
-        (NO_CODEX, WAITING, Approve("p"), T0, "UNKNOWN_AGENT", "This agent is not on your list."),
-        (policy(valid_until=later(minutes=5)), WAITING, Approve("p"), later(minutes=5), "AGENT_EXPIRED", "Claude Code's allowance has ended. Renew it to let it ask again."),
-        (policy(monthly_limit_cents=1_000), WAITING, Approve("p"), T0, "OVER_AGENT_LIMIT", "€13.80 a month is more than the €10 left of Claude Code's €10 a month."),
-        (POLICY, replace(ALLOWED, frozen=True), Created("a", "server", "B1", "northeurope", 900), T0, "FROZEN", "Everything is stopped. Nothing can be created."),
-        (POLICY, WAITING, Created("p", "database", "S0", "northeurope", 1_380), T0, "NOT_APPROVED", "Only an approved request can be created; this one is pending."),
-        (policy(valid_until=later(minutes=5)), ALLOWED, Created("a", "server", "B1", "northeurope", 900), later(minutes=5), "AGENT_EXPIRED", "Claude Code's allowance has ended. Renew it to let it ask again."),
-        (POLICY, ALLOWED, Created("a", "database", "B1", "northeurope", 900), T0, "CREATE_MISMATCH", "What was created (database B1 in northeurope at €9 a month) is not what was approved (server B1 in northeurope at €9 a month)."),
-        (POLICY, ALLOWED, Created("a", "server", "B2", "northeurope", 900), T0, "CREATE_MISMATCH", "What was created (server B2 in northeurope at €9 a month) is not what was approved (server B1 in northeurope at €9 a month)."),
-        (POLICY, ALLOWED, Created("a", "server", "B1", "westeurope", 900), T0, "CREATE_MISMATCH", "What was created (server B1 in westeurope at €9 a month) is not what was approved (server B1 in northeurope at €9 a month)."),
-        (POLICY, ALLOWED, Created("a", "server", "B1", "northeurope", 901), T0, "CREATE_MISMATCH", "What was created (server B1 in northeurope at €9.01 a month) is not what was approved (server B1 in northeurope at €9 a month)."),
-        (policy(ask_above_cents=500), ALLOWED, Created("a", "server", "B1", "northeurope", 900), T0, "ASK_ABOVE", "€9 a month is now over the €5 you set for asking first, so Claude Code must ask again for your yes."),
-        (NO_CODEX, ALLOWED, Created("a", "server", "B1", "northeurope", 900), T0, "UNKNOWN_AGENT", "This agent is not on your list."),
-        (POLICY, WAITING, Failed("p"), T0, "NOT_APPROVED", "Only a request being created can fail; this one is pending."),
-        (POLICY, ALLOWED, Released("a"), T0, "NOT_RUNNING", "Only a running resource can be released; this one is approved."),
-        (POLICY, replace(RUNNING, frozen=True), Keep("a"), T0, "FROZEN", "Everything is stopped. Restart before keeping anything."),
-        (POLICY, ALLOWED, Keep("a"), T0, "NOT_RUNNING", "Only a running resource can be kept; this one is approved."),
+        (POLICY, WAITING, Approve("nope"), T0, "UNKNOWN_REQUEST", "Request nope not found."),
+        (POLICY, replace(WAITING, frozen=True), Approve("p"), T0, "FROZEN", "All agents are stopped."),
+        (POLICY, ALLOWED, Approve("a"), T0, "NOT_PENDING", "This request is already approved."),
+        (POLICY, WAITING, Approve("p", size="S2", monthly_cents=6_900), T0, "NOT_SMALLER", "Choose a smaller size, under €13.80 a month."),
+        (POLICY, WAITING, Approve("p", size="S0", monthly_cents=1_380), T0, "NOT_SMALLER", "Choose a smaller size, under €13.80 a month."),
+        (POLICY, WAITING, Approve("p", size="Basic"), T0, "NOT_SMALLER", "Choose a smaller size, under €13.80 a month."),
+        (POLICY, WAITING, Approve("p", monthly_cents=450), T0, "NOT_SMALLER", "Choose a smaller size, under €13.80 a month."),
+        (POLICY, WAITING, Approve("p", size="Basic", monthly_cents=0), T0, "NOT_SMALLER", "Choose a smaller size, under €13.80 a month."),
+        (POLICY, WAITING, Approve("p", size="Basic", monthly_cents=4.5), T0, "NOT_SMALLER", "Choose a smaller size, under €13.80 a month."),  # type: ignore[arg-type]
+        (POLICY, replace(WAITING, paused=frozenset({"claude"})), Approve("p"), T0, "AGENT_PAUSED", "Claude Code is paused."),
+        (NO_CODEX, WAITING, Approve("p"), T0, "UNKNOWN_AGENT", "Unknown agent."),
+        (policy(valid_until=later(minutes=5)), WAITING, Approve("p"), later(minutes=5), "AGENT_EXPIRED", "Claude Code's rules have expired."),
+        (policy(monthly_limit_cents=1_000), WAITING, Approve("p"), T0, "OVER_AGENT_LIMIT", "Over Claude Code's monthly limit: €10 of €10 left."),
+        (POLICY, replace(ALLOWED, frozen=True), Created("a", "server", "B1", "northeurope", 900), T0, "FROZEN", "All agents are stopped."),
+        (POLICY, WAITING, Created("p", "database", "S0", "northeurope", 1_380), T0, "NOT_APPROVED", "This request is not approved."),
+        (policy(valid_until=later(minutes=5)), ALLOWED, Created("a", "server", "B1", "northeurope", 900), later(minutes=5), "AGENT_EXPIRED", "Claude Code's rules have expired."),
+        (POLICY, ALLOWED, Created("a", "database", "B1", "northeurope", 900), T0, "CREATE_MISMATCH", "Created database B1 in northeurope at €9 a month, not the approved server B1 in northeurope at €9 a month."),
+        (POLICY, ALLOWED, Created("a", "server", "B2", "northeurope", 900), T0, "CREATE_MISMATCH", "Created server B2 in northeurope at €9 a month, not the approved server B1 in northeurope at €9 a month."),
+        (POLICY, ALLOWED, Created("a", "server", "B1", "westeurope", 900), T0, "CREATE_MISMATCH", "Created server B1 in westeurope at €9 a month, not the approved server B1 in northeurope at €9 a month."),
+        (POLICY, ALLOWED, Created("a", "server", "B1", "northeurope", 901), T0, "CREATE_MISMATCH", "Created server B1 in northeurope at €9.01 a month, not the approved server B1 in northeurope at €9 a month."),
+        (policy(ask_above_cents=500), ALLOWED, Created("a", "server", "B1", "northeurope", 900), T0, "ASK_ABOVE", "Requests over €5 a month now need your approval."),
+        (NO_CODEX, ALLOWED, Created("a", "server", "B1", "northeurope", 900), T0, "UNKNOWN_AGENT", "Unknown agent."),
+        (POLICY, WAITING, Failed("p"), T0, "NOT_APPROVED", "This request is not being created."),
+        (POLICY, ALLOWED, Released("a"), T0, "NOT_RUNNING", "This resource is not running."),
+        (POLICY, replace(RUNNING, frozen=True), Keep("a"), T0, "FROZEN", "All agents are stopped."),
+        (POLICY, ALLOWED, Keep("a"), T0, "NOT_RUNNING", "This resource is not running."),
         (POLICY, ALLOWED, Decline("a"), T0, "NOT_ALLOWED_NOW", "This request is already approved."),
         (POLICY, RUNNING, Cancel("a"), T0, "NOT_ALLOWED_NOW", "This request is already created."),
-        (POLICY, EMPTY, Pause("stranger"), T0, "UNKNOWN_AGENT", "This agent is not on your list."),
-        (POLICY, EMPTY, Resume("stranger"), T0, "UNKNOWN_AGENT", "This agent is not on your list."),
-        (POLICY, ALLOWED, Submit(ask(900, size="B2"), "a"), T0, "DUPLICATE_ID", "The request id a is already used."),
+        (POLICY, EMPTY, Pause("stranger"), T0, "UNKNOWN_AGENT", "Unknown agent."),
+        (POLICY, EMPTY, Resume("stranger"), T0, "UNKNOWN_AGENT", "Unknown agent."),
+        (POLICY, ALLOWED, Submit(ask(900, size="B2"), "a"), T0, "DUPLICATE_ID", "Request ID a is already used."),
     ],
 )  # fmt: skip
 def test_a_refused_event_says_why_and_changes_nothing(
@@ -175,8 +175,8 @@ def test_a_refused_event_says_why_and_changes_nothing(
 @pytest.mark.parametrize(
     ("state", "event", "rid", "code", "words"),
     [
-        (WAITING, Approve("p"), "p", "EXPIRED", "This request expired before it was approved. Nothing was created."),
-        (ALLOWED, Created("a", "server", "B1", "northeurope", 900), "a", "EXPIRED", "This request expired before it was created. Delete what was made."),
+        (WAITING, Approve("p"), "p", "EXPIRED", "This request has expired."),
+        (ALLOWED, Created("a", "server", "B1", "northeurope", 900), "a", "EXPIRED", "This request has expired."),
     ],
 )  # fmt: skip
 def test_ten_minutes_later_a_waiting_request_has_expired(
@@ -201,58 +201,56 @@ def test_the_engine_never_guesses_a_time_zone() -> None:
         ((CLAUDE,), 100_001, ["The monthly cap must be a whole number of cents from €0 to €1,000."]),
         ((), -1, ["The monthly cap must be a whole number of cents from €0 to €1,000."]),
         ((), 7_000.0, ["The monthly cap must be a whole number of cents from €0 to €1,000."]),
-        ((replace(CLAUDE, agent_id=""),), 7_000, ["Every agent needs an id and a name."]),
-        ((replace(CLAUDE, name=" "),), 7_000, ["Every agent needs an id and a name."]),
-        ((replace(CLAUDE, name=" ", monthly_limit_cents=-1),), 7_000, ["Every agent needs an id and a name.", "claude's monthly limit must be a whole number of cents from €0 to €1,000."]),
-        ((replace(CLAUDE, agent_id="", name="", monthly_limit_cents=-1),), 7_000, ["Every agent needs an id and a name.", "An agent's monthly limit must be a whole number of cents from €0 to €1,000."]),
-        ((CLAUDE, replace(CLAUDE, name="Another")), 7_000, ["Each agent may appear only once: claude appears twice."]),
+        ((replace(CLAUDE, agent_id=""),), 7_000, ["Every agent needs an ID and a name."]),
+        ((replace(CLAUDE, name=" "),), 7_000, ["Every agent needs an ID and a name."]),
+        ((replace(CLAUDE, name=" ", monthly_limit_cents=-1),), 7_000, ["Every agent needs an ID and a name.", "claude: the monthly limit must be a whole number of cents from €0 to €1,000."]),
+        ((replace(CLAUDE, agent_id="", name="", monthly_limit_cents=-1),), 7_000, ["Every agent needs an ID and a name.", "An agent: the monthly limit must be a whole number of cents from €0 to €1,000."]),
+        ((CLAUDE, replace(CLAUDE, name="Another")), 7_000, ["Agent claude appears twice."]),
         (
             (replace(CLAUDE, monthly_limit_cents=100_001, per_resource_limit_cents=1.5, ask_above_cents=-1),),
             7_000,
             [
-                "Claude Code's monthly limit must be a whole number of cents from €0 to €1,000.",
-                "Claude Code's limit for one thing must be a whole number of cents from €0 to €1,000.",
-                "Claude Code's ask-first amount must be a whole number of cents from €0 to €1,000.",
+                "Claude Code: the monthly limit must be a whole number of cents from €0 to €1,000.",
+                "Claude Code: refuse above must be a whole number of cents from €0 to €1,000.",
+                "Claude Code: ask above must be a whole number of cents from €0 to €1,000.",
             ],
         ),
         (
             (replace(CLAUDE, ask_above_cents=3_000),),
             7_000,
             [
-                "For Claude Code, asking first must start at or below the limit for one thing, and that must be at or "
-                "below the monthly limit."
+                "Claude Code: ask above must be at most refuse above, and refuse above at most the monthly limit."
             ],
         ),
         ((replace(CLAUDE, per_resource_limit_cents=6_000),), 7_000, [
-            "For Claude Code, asking first must start at or below the limit for one thing, and that must be at or "
-            "below the monthly limit."
+            "Claude Code: ask above must be at most refuse above, and refuse above at most the monthly limit."
         ]),
-        ((replace(CLAUDE, kinds=frozenset({"server", "k8s", "vm"})),), 7_000, ["Claude Code lists kinds that do not exist: k8s, vm."]),
+        ((replace(CLAUDE, kinds=frozenset({"server", "k8s", "vm"})),), 7_000, ["Unknown kinds for Claude Code: k8s, vm."]),
         (
             (replace(CLAUDE, max_per_hour=1_001, loop_limit=101, loop_window=timedelta(days=1, seconds=1), lease=timedelta(days=90, seconds=1)),),
             7_000,
             [
-                "Claude Code may make from 0 to 1,000 asks an hour.",
-                "Claude Code's loop limit must be from 2 to 100 asks.",
-                "Claude Code's loop window must be from a minute to a day.",
-                "What Claude Code creates must expire after an hour to 90 days.",
+                "Claude Code: requests an hour must be from 0 to 1,000.",
+                "Claude Code: the loop limit must be from 2 to 100.",
+                "Claude Code: the loop window must be from 1 minute to 1 day.",
+                "Claude Code: resources must be deleted after 1 hour to 90 days.",
             ],
         ),
         (
             (replace(CLAUDE, max_per_hour=-1, loop_limit=1, loop_window=timedelta(seconds=59), lease=timedelta(minutes=59)),),
             7_000,
             [
-                "Claude Code may make from 0 to 1,000 asks an hour.",
-                "Claude Code's loop limit must be from 2 to 100 asks.",
-                "Claude Code's loop window must be from a minute to a day.",
-                "What Claude Code creates must expire after an hour to 90 days.",
+                "Claude Code: requests an hour must be from 0 to 1,000.",
+                "Claude Code: the loop limit must be from 2 to 100.",
+                "Claude Code: the loop window must be from 1 minute to 1 day.",
+                "Claude Code: resources must be deleted after 1 hour to 90 days.",
             ],
         ),
         ((replace(CLAUDE, max_per_hour=True, loop_limit=2.0),), 7_000, [
-            "Claude Code may make from 0 to 1,000 asks an hour.",
-            "Claude Code's loop limit must be from 2 to 100 asks.",
+            "Claude Code: requests an hour must be from 0 to 1,000.",
+            "Claude Code: the loop limit must be from 2 to 100.",
         ]),
-        ((replace(CLAUDE, valid_until=T0.replace(tzinfo=None)),), 7_000, ["Claude Code's end date must include a time zone."]),
+        ((replace(CLAUDE, valid_until=T0.replace(tzinfo=None)),), 7_000, ["Claude Code: the end date needs a time zone."]),
         ((replace(CLAUDE, monthly_limit_cents=100_000, max_per_hour=1_000, loop_limit=100, loop_window=timedelta(days=1), lease=timedelta(days=90)),), 100_000, []),
         ((replace(CLAUDE, monthly_limit_cents=0, per_resource_limit_cents=0, ask_above_cents=0, max_per_hour=0, loop_limit=2, loop_window=timedelta(minutes=1), lease=timedelta(hours=1)),), 0, []),
     ],

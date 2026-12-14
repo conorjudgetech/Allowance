@@ -69,33 +69,32 @@ class Policy:
         for a in self.agents:
             who = a.name.strip() or a.agent_id or "An agent"
             if not a.agent_id or not a.name.strip():
-                errors.append("Every agent needs an id and a name.")
+                errors.append("Every agent needs an ID and a name.")
             if a.agent_id in seen:
-                errors.append(f"Each agent may appear only once: {a.agent_id} appears twice.")
+                errors.append(f"Agent {a.agent_id} appears twice.")
             seen.add(a.agent_id)
             limits = [
-                cents(a.monthly_limit_cents, f"{who}'s monthly limit"),
-                cents(a.per_resource_limit_cents, f"{who}'s limit for one thing"),
-                cents(a.ask_above_cents, f"{who}'s ask-first amount"),
+                cents(a.monthly_limit_cents, f"{who}: the monthly limit"),
+                cents(a.per_resource_limit_cents, f"{who}: refuse above"),
+                cents(a.ask_above_cents, f"{who}: ask above"),
             ]
             if all(limits) and not a.ask_above_cents <= a.per_resource_limit_cents <= a.monthly_limit_cents:
                 errors.append(
-                    f"For {who}, asking first must start at or below the limit for one thing, and that must be at or "
-                    "below the monthly limit."
+                    f"{who}: ask above must be at most refuse above, and refuse above at most the monthly limit."
                 )
             if not a.kinds <= KINDS:
                 unknown = ", ".join(sorted(a.kinds - KINDS))
-                errors.append(f"{who} lists kinds that do not exist: {unknown}.")
+                errors.append(f"Unknown kinds for {who}: {unknown}.")
             if type(a.max_per_hour) is not int or not 0 <= a.max_per_hour <= 1000:
-                errors.append(f"{who} may make from 0 to 1,000 asks an hour.")
+                errors.append(f"{who}: requests an hour must be from 0 to 1,000.")
             if type(a.loop_limit) is not int or not 2 <= a.loop_limit <= 100:
-                errors.append(f"{who}'s loop limit must be from 2 to 100 asks.")
+                errors.append(f"{who}: the loop limit must be from 2 to 100.")
             if not timedelta(minutes=1) <= a.loop_window <= timedelta(days=1):
-                errors.append(f"{who}'s loop window must be from a minute to a day.")
+                errors.append(f"{who}: the loop window must be from 1 minute to 1 day.")
             if not timedelta(hours=1) <= a.lease <= timedelta(days=90):
-                errors.append(f"What {who} creates must expire after an hour to 90 days.")
+                errors.append(f"{who}: resources must be deleted after 1 hour to 90 days.")
             if a.valid_until is not None and a.valid_until.utcoffset() is None:
-                errors.append(f"{who}'s end date must include a time zone.")
+                errors.append(f"{who}: the end date needs a time zone.")
         return errors
 
 

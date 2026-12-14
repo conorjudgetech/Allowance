@@ -13,15 +13,13 @@ def codes(d) -> list[str]:  # type: ignore[no-untyped-def]
 def test_small_server_is_allowed_at_once() -> None:
     d = decide(POLICY, State(), ask(900), T0)
     assert (d.outcome, codes(d), d.hold_cents) == (Outcome.ALLOW, ["WITHIN_ALLOWANCE"], 900)
-    assert (
-        d.reasons[0].message == "€9 a month is under the €10 you set for asking first, and within Claude Code's limits."
-    )
+    assert d.reasons[0].message == "€9 a month is within the limits."
 
 
 def test_database_over_the_ask_line_asks_the_owner() -> None:
     d = decide(POLICY, State(), ask(1_320, kind="database", size="S0"), T0)
     assert (d.outcome, codes(d), d.hold_cents) == (Outcome.ASK, ["ASK_ABOVE"], 1_320)
-    assert "€13.20 a month is over the €10 you set for asking first" in d.reasons[0].message
+    assert d.reasons[0].message == "Requests over €10 a month need your approval."
 
 
 def test_exactly_the_ask_line_is_allowed() -> None:
@@ -32,7 +30,7 @@ def test_gpu_machine_breaks_three_rules_and_says_so() -> None:
     d = decide(POLICY, State(), ask(264_000, kind="gpu", size="NC24ads_A100_v4"), T0)
     assert d.outcome is Outcome.DENY and d.hold_cents == 0
     assert codes(d) == ["KIND_NOT_ALLOWED", "OVER_PER_RESOURCE", "OVER_AGENT_LIMIT", "OVER_OWNER_CAP"]
-    assert d.reasons[0].message == "GPU machines are not on Claude Code's list (only databases and servers)."
+    assert d.reasons[0].message == "GPU machines are not allowed for Claude Code."
 
 
 @pytest.mark.parametrize(
@@ -87,7 +85,7 @@ def test_the_agent_limit_counts_running_and_waiting() -> None:
     assert room(POLICY, s, "claude", T0) == 500
     d = decide(POLICY, s, ask(600, size="B1"), T0)
     assert d.outcome is Outcome.DENY and codes(d) == ["OVER_AGENT_LIMIT"]
-    assert d.reasons[0].message == "€6 a month is more than the €5 left of Claude Code's €50 a month."
+    assert d.reasons[0].message == "Over Claude Code's monthly limit: €5 of €50 left."
 
 
 def test_the_owner_cap_counts_every_agent() -> None:
@@ -111,7 +109,7 @@ def test_the_third_similar_ask_in_ten_minutes_is_a_loop() -> None:
         s = r.state
     third = decide(POLICY, s, ask(900), later(minutes=2))
     assert third.outcome is Outcome.DENY and codes(third) == ["LOOP"]
-    assert third.reasons[0].message.startswith("Claude Code has asked for this B1 3 times in 10 minutes.")
+    assert third.reasons[0].message == "Paused: it kept asking for the same thing."
 
 
 def test_a_different_size_or_an_old_ask_is_not_a_loop() -> None:
