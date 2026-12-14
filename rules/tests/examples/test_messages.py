@@ -1,12 +1,24 @@
 from dataclasses import replace
 from datetime import timedelta
+from decimal import Decimal
 
 import pytest
 
 from allowance_rules import AgentPolicy, Event, Outcome, Policy, Request, State, Submit, apply_event, decide
-from tests.helpers import CLAUDE, POLICY, T0, ask, submit
+from tests.helpers import CLAUDE, POLICY, T0, ask, policy, submit
 
 EMPTY = State()
+
+
+def holding(*asks: tuple[str, str, int, str]) -> State:
+    state = EMPTY
+    for i, (agent_id, size, cents, kind) in enumerate(asks):
+        state = submit(POLICY, state, ask(cents, kind=kind, size=size, agent_id=agent_id), T0, rid=f"h{i}").state
+    return state
+
+
+TWO_ASKS = holding(("claude", "B1", 100, "server"), ("claude", "B2", 100, "server"))
+EVERY_KIND = replace(CLAUDE, kinds=frozenset({"server", "database", "gpu"}))
 
 
 @pytest.mark.parametrize(
@@ -16,6 +28,21 @@ EMPTY = State()
         (POLICY, EMPTY, ask(1_000), "ALLOW", "€10 a month is not over the €10 you set for asking first, and within Claude Code's limits."),
         (POLICY, EMPTY, ask(1), "ALLOW", "€0.01 a month is under the €10 you set for asking first, and within Claude Code's limits."),
         (POLICY, EMPTY, ask(1_380, "database", "S0"), "ASK", "€13.80 a month is over the €10 you set for asking first, so it waits for your yes."),
+        (policy(valid_until=T0), EMPTY, ask(), "DENY", "Claude Code's allowance has ended. Renew it to let it ask again."),
+        (POLICY, EMPTY, ask(currency="USD"), "DENY", "Prices must be in euro, not USD."),
+        (POLICY, EMPTY, ask(currency=""), "DENY", "Prices must be in euro; this ask gave no currency."),
+        (POLICY, EMPTY, ask(9.5), "DENY", "The price must be a whole number of cents, at least one."),  # type: ignore[arg-type]
+        (POLICY, EMPTY, ask(99_999.5), "DENY", "The price must be a whole number of cents, at least one."),  # type: ignore[arg-type]
+        (POLICY, EMPTY, ask(Decimal(900)), "DENY", "The price must be a whole number of cents, at least one."),  # type: ignore[arg-type]
+        (POLICY, EMPTY, ask(0), "DENY", "The price must be at least one cent."),
+        (POLICY, EMPTY, ask(-5), "DENY", "The price must be at least one cent."),
+        (POLICY, EMPTY, ask(900, "gpu", "NC4as_T4_v3"), "DENY", "GPU machines are not on Claude Code's list (only databases and servers)."),
+        (Policy(7_000, (EVERY_KIND,)), EMPTY, ask(900, "kubernetes", "x"), "DENY", "Kubernetes are not on Claude Code's list (only GPU machines, databases and servers)."),
+        (Policy(7_000, (replace(CLAUDE, kinds=frozenset({"server"})),)), EMPTY, ask(900, "database", "S0"), "DENY", "Databases are not on Claude Code's list (only servers)."),
+        (Policy(7_000, (replace(CLAUDE, kinds=frozenset()),)), EMPTY, ask(900), "DENY", "Servers are not on Claude Code's list (only nothing)."),
+        (POLICY, EMPTY, ask(2_001), "DENY", "€20.01 a month is over the €20 limit for any one thing."),
+        (policy(max_per_hour=2), TWO_ASKS, ask(100, size="P1v3"), "DENY", "Claude Code may ask at most 2 times an hour."),
+        (policy(max_per_hour=1), holding(("claude", "B1", 100, "server")), ask(100, size="B2"), "DENY", "Claude Code may ask at most 1 time an hour."),
         (POLICY, EMPTY, ask(agent_id="stranger"), "DENY", "This agent is not on your list."),
     ],
 )  # fmt: skip

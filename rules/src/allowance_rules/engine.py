@@ -1,17 +1,34 @@
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from datetime import datetime, timedelta
 from types import MappingProxyType
 
 from .clock import to_utc
-from .model import WAITING, Decision, Event, Outcome, Policy, Reason, Record, Request, Result, State, Status, Submit
+from .model import (
+    WAITING,
+    AgentPolicy,
+    Decision,
+    Event,
+    Outcome,
+    Policy,
+    Reason,
+    Record,
+    Request,
+    Result,
+    State,
+    Status,
+    Submit,
+)
 from .money import euro
 
+CURRENCY = "EUR"
 TTL = timedelta(minutes=10)
 STATUS_FOR: Mapping[Outcome, Status] = MappingProxyType(
     {Outcome.ALLOW: Status.APPROVED, Outcome.ASK: Status.PENDING, Outcome.DENY: Status.DENIED}
 )
 UNKNOWN = "This agent is not on your list."
+NO_CURRENCY = "Prices must be in euro; this ask gave no currency."
+KIND_WORDS: Mapping[str, str] = MappingProxyType({"server": "servers", "database": "databases", "gpu": "GPU machines"})
 
 
 def decide(policy: Policy, state: State, request: Request, now: datetime) -> Decision:
@@ -22,7 +39,10 @@ def decide(policy: Policy, state: State, request: Request, now: datetime) -> Dec
     agent = policy.agent(request.agent_id)
     if agent is None:
         return Decision(Outcome.DENY, (Reason("UNKNOWN_AGENT", UNKNOWN),), 0)
+    refusals = _refusals(policy, agent, state, request, now) + _asking_too_much(agent, state, request, now)
     amount = request.monthly_cents
+    if refusals:
+        return Decision(Outcome.DENY, tuple(refusals), 0)
     line = f"the {euro(agent.ask_above_cents)} you set for asking first"
     if amount > agent.ask_above_cents:
         why = f"{euro(amount)} a month is over {line}, so it waits for your yes."
@@ -73,3 +93,50 @@ def _no(state: State, code: str, message: str) -> Result:
 
 def _put(state: State, record: Record) -> State:
     return replace(state, records={**state.records, record.request_id: record})
+
+
+def _refusals(policy: Policy, agent: AgentPolicy, state: State, request: Request, now: datetime) -> list[Reason]:
+    amount, no = request.monthly_cents, []
+    if agent.valid_until is not None and now >= agent.valid_until:
+        no.append(Reason("AGENT_EXPIRED", f"{agent.name}'s allowance has ended. Renew it to let it ask again."))
+    if request.currency != CURRENCY:
+        no.append(
+            Reason("CURRENCY", f"Prices must be in euro, not {request.currency}." if request.currency else NO_CURRENCY)
+        )
+    whole = type(amount) is int
+    if not whole:
+        no.append(Reason("BAD_AMOUNT", "The price must be a whole number of cents, at least one."))
+    elif amount <= 0:
+        no.append(Reason("BAD_AMOUNT", "The price must be at least one cent."))
+    if request.kind not in agent.kinds:
+        allowed = listed(KIND_WORDS[k] for k in agent.kinds) or "nothing"
+        what = KIND_WORDS.get(request.kind, request.kind)
+        no.append(
+            Reason(
+                "KIND_NOT_ALLOWED", f"{what[:1].upper() + what[1:]} are not on {agent.name}'s list (only {allowed})."
+            )
+        )
+    if whole and amount > agent.per_resource_limit_cents:
+        limit = euro(agent.per_resource_limit_cents)
+        no.append(Reason("OVER_PER_RESOURCE", f"{euro(amount)} a month is over the {limit} limit for any one thing."))
+    return no
+
+
+def _asking_too_much(agent: AgentPolicy, state: State, request: Request, now: datetime) -> list[Reason]:
+    no = []
+    since = now - timedelta(hours=1)
+    recent = sum(
+        1 for r in state.records.values() if r.request.agent_id == agent.agent_id and since < r.created_at <= now
+    )
+    if recent >= agent.max_per_hour:
+        no.append(Reason("RATE_LIMIT", f"{agent.name} may ask at most {count(agent.max_per_hour, 'time')} an hour."))
+    return no
+
+
+def count(n: int, word: str) -> str:
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+def listed(words: Iterable[str]) -> str:
+    *rest, last = sorted(words) or [""]
+    return f"{', '.join(rest)} and {last}" if rest else last
