@@ -2,7 +2,7 @@ from dataclasses import replace
 
 import pytest
 
-from allowance_rules import Outcome, State, apply_event, decide, room
+from allowance_rules import Freeze, Outcome, State, apply_event, decide, room
 from tests.helpers import CLAUDE, POLICY, T0, ask, later, policy, submit
 
 
@@ -67,6 +67,11 @@ def test_float_and_bool_prices_are_refused() -> None:
 
 def test_unknown_agent() -> None:
     assert codes(decide(POLICY, State(), ask(agent_id="mallory"), T0)) == ["UNKNOWN_AGENT"]
+
+
+def test_frozen_refuses_everything() -> None:
+    s = apply_event(POLICY, State(), Freeze(), T0).state
+    assert codes(decide(POLICY, s, ask(100), T0))[0] == "FROZEN"
 
 
 def test_the_agent_limit_counts_running_and_waiting() -> None:

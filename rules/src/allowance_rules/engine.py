@@ -17,6 +17,7 @@ from .model import (
     Decline,
     Event,
     Failed,
+    Freeze,
     Keep,
     Outcome,
     Policy,
@@ -28,6 +29,7 @@ from .model import (
     State,
     Status,
     Submit,
+    Unfreeze,
 )
 from .money import euro
 
@@ -94,12 +96,16 @@ def apply_event(policy: Policy, state: State, event: Event, now: datetime) -> Re
     if isinstance(event, Submit):
         return _submit(policy, state, event, now)
     state = _expire(state, now)
+    if isinstance(event, Freeze | Unfreeze):
+        return Result(replace(state, frozen=isinstance(event, Freeze)), True)
     record = state.records.get(event.request_id)
     if record is None:
         return _no(state, "UNKNOWN_REQUEST", f"There is no request {event.request_id}.")
     status = record.status
     match event:
         case Approve(_, size, cents):
+            if state.frozen:
+                return _no(state, "FROZEN", "Everything is stopped. Restart before approving.")
             if status is Status.EXPIRED:
                 return _no(state, "EXPIRED", "This request expired before it was approved. Nothing was created.")
             if status is not Status.PENDING:
@@ -118,6 +124,8 @@ def apply_event(policy: Policy, state: State, event: Event, now: datetime) -> Re
                 return Result(state, False, no)
             return _ok(state, replace(record, status=Status.APPROVED, expires_at=now + TTL))
         case Created(_, kind, size, region, amount):
+            if state.frozen:
+                return _no(state, "FROZEN", "Everything is stopped. Nothing can be created.")
             if status is Status.EXPIRED:
                 return _no(state, "EXPIRED", "This request expired before it was created. Delete what was made.")
             if status is not Status.APPROVED:
@@ -147,6 +155,8 @@ def apply_event(policy: Policy, state: State, event: Event, now: datetime) -> Re
                 )
             return _ok(state, replace(record, status=Status.RELEASED, lease_until=None))
         case Keep():
+            if state.frozen:
+                return _no(state, "FROZEN", "Everything is stopped. Restart before keeping anything.")
             if status is not Status.CREATED:
                 return _no(state, "NOT_RUNNING", f"Only a running resource can be kept; this one is {status.lower()}.")
             return _ok(state, replace(record, lease_until=now + _lease(policy, record.request.agent_id)))
@@ -230,6 +240,8 @@ def _no_longer(policy: Policy, state: State, record: Record, now: datetime) -> R
 
 def _refusals(policy: Policy, agent: AgentPolicy, state: State, request: Request, now: datetime) -> list[Reason]:
     amount, no = request.monthly_cents, []
+    if state.frozen:
+        no.append(Reason("FROZEN", "Every agent is stopped. Nothing can be created until you restart."))
     if agent.valid_until is not None and now >= agent.valid_until:
         no.append(Reason("AGENT_EXPIRED", f"{agent.name}'s allowance has ended. Renew it to let it ask again."))
     if request.currency != CURRENCY:

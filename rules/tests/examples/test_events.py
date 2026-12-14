@@ -7,11 +7,13 @@ from allowance_rules import (
     Created,
     Decline,
     Failed,
+    Freeze,
     Keep,
     Policy,
     Released,
     State,
     Status,
+    Unfreeze,
     apply_event,
     room,
     usage,
@@ -100,6 +102,15 @@ def test_keep_extends_the_expiry_from_now() -> None:
     s = apply_event(POLICY, s, made("s", q), T0).state
     s = apply_event(POLICY, s, Keep("s"), later(days=6)).state
     assert s.records["s"].lease_until == later(days=13)
+
+
+def test_the_stop_switch_refuses_approving_creating_and_keeping() -> None:
+    q, s = pending()
+    s = apply_event(POLICY, s, Approve("db"), T0).state
+    stopped = apply_event(POLICY, s, Freeze(), T0).state
+    assert apply_event(POLICY, stopped, made("db", q), T0).reason.code == "FROZEN"  # type: ignore[union-attr]
+    again = apply_event(POLICY, stopped, Unfreeze(), T0).state
+    assert apply_event(POLICY, again, made("db", q), T0).ok
 
 
 def test_unknown_and_duplicate_ids() -> None:

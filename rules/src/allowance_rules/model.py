@@ -145,6 +145,7 @@ class Record:
 
 @dataclass(frozen=True)
 class State:
+    frozen: bool = False
     records: Mapping[str, Record] = field(default_factory=dict)
 
 
@@ -195,7 +196,17 @@ class Keep:
     request_id: str
 
 
-Event = Submit | Approve | Decline | Cancel | Created | Failed | Released | Keep
+@dataclass(frozen=True)
+class Freeze:
+    pass
+
+
+@dataclass(frozen=True)
+class Unfreeze:
+    pass
+
+
+Event = Submit | Approve | Decline | Cancel | Created | Failed | Released | Keep | Freeze | Unfreeze
 
 
 @dataclass(frozen=True)

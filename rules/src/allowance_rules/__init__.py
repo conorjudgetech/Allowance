@@ -15,6 +15,7 @@ from .model import (
     Decline,
     Event,
     Failed,
+    Freeze,
     Keep,
     Outcome,
     Policy,
@@ -26,6 +27,7 @@ from .model import (
     State,
     Status,
     Submit,
+    Unfreeze,
 )
 from .money import euro, per_day
 
@@ -46,6 +48,7 @@ __all__ = [
     "Decline",
     "Event",
     "Failed",
+    "Freeze",
     "Keep",
     "Outcome",
     "Policy",
@@ -57,6 +60,7 @@ __all__ = [
     "State",
     "Status",
     "Submit",
+    "Unfreeze",
     "Usage",
     "apply_event",
     "decide",
