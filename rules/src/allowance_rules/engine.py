@@ -17,10 +17,12 @@ from .model import (
     Decline,
     Event,
     Failed,
+    Keep,
     Outcome,
     Policy,
     Reason,
     Record,
+    Released,
     Request,
     Result,
     State,
@@ -138,6 +140,16 @@ def apply_event(policy: Policy, state: State, event: Event, now: datetime) -> Re
                     state, "NOT_APPROVED", f"Only a request being created can fail; this one is {status.lower()}."
                 )
             return _ok(state, replace(record, status=Status.FAILED, expires_at=None))
+        case Released():
+            if status is not Status.CREATED:
+                return _no(
+                    state, "NOT_RUNNING", f"Only a running resource can be released; this one is {status.lower()}."
+                )
+            return _ok(state, replace(record, status=Status.RELEASED, lease_until=None))
+        case Keep():
+            if status is not Status.CREATED:
+                return _no(state, "NOT_RUNNING", f"Only a running resource can be kept; this one is {status.lower()}.")
+            return _ok(state, replace(record, lease_until=now + _lease(policy, record.request.agent_id)))
         case Decline() | Cancel():
             to, allowed = (
                 (Status.DECLINED, {Status.PENDING}) if isinstance(event, Decline) else (Status.CANCELLED, WAITING)

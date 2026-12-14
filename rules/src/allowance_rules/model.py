@@ -185,7 +185,17 @@ class Failed:
     request_id: str
 
 
-Event = Submit | Approve | Decline | Cancel | Created | Failed
+@dataclass(frozen=True)
+class Released:
+    request_id: str
+
+
+@dataclass(frozen=True)
+class Keep:
+    request_id: str
+
+
+Event = Submit | Approve | Decline | Cancel | Created | Failed | Released | Keep
 
 
 @dataclass(frozen=True)

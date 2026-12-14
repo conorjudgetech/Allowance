@@ -1,8 +1,23 @@
 from dataclasses import replace
+from datetime import timedelta
 
-from allowance_rules import Approve, Cancel, Created, Decline, Failed, State, Status, apply_event, room, usage
+from allowance_rules import (
+    Approve,
+    Cancel,
+    Created,
+    Decline,
+    Failed,
+    Keep,
+    Policy,
+    Released,
+    State,
+    Status,
+    apply_event,
+    room,
+    usage,
+)
 from allowance_rules.model import Outcome
-from tests.helpers import CLAUDE, POLICY, T0, ask, later, policy, submit
+from tests.helpers import CLAUDE, CODEX, POLICY, T0, ask, later, policy, submit
 
 
 def made(rid: str, r=None):  # type: ignore[no-untyped-def]
@@ -13,6 +28,19 @@ def made(rid: str, r=None):  # type: ignore[no-untyped-def]
 def pending():  # type: ignore[no-untyped-def]
     q = ask(1_320, kind="database", size="S0", name="agt-staging-db")
     return q, submit(POLICY, State(), q, rid="db").state
+
+
+def test_ask_then_approve_then_create_then_release() -> None:
+    q, s = pending()
+    assert s.records["db"].status is Status.PENDING
+    s = apply_event(POLICY, s, Approve("db"), later(minutes=2)).state
+    assert s.records["db"].status is Status.APPROVED and s.records["db"].expires_at == later(minutes=12)
+    s = apply_event(POLICY, s, made("db", q), later(minutes=3)).state
+    rec = s.records["db"]
+    assert (rec.status, rec.expires_at, rec.lease_until) == (Status.CREATED, None, later(minutes=3, days=7))
+    assert room(POLICY, s, "claude", later(days=3)) == 5_000 - 1_320
+    s = apply_event(POLICY, s, Released("db"), later(days=4)).state
+    assert s.records["db"].status is Status.RELEASED and room(POLICY, s, "claude", later(days=4)) == 5_000
 
 
 def test_allowed_asks_go_straight_to_being_created() -> None:
@@ -66,15 +94,60 @@ def test_decline_cancel_and_fail() -> None:
     assert not r.ok and r.reason.message == "This request is already failed."  # type: ignore[union-attr]
 
 
+def test_keep_extends_the_expiry_from_now() -> None:
+    q = ask(900)
+    s = submit(POLICY, State(), q, rid="s").state
+    s = apply_event(POLICY, s, made("s", q), T0).state
+    s = apply_event(POLICY, s, Keep("s"), later(days=6)).state
+    assert s.records["s"].lease_until == later(days=13)
+
+
 def test_unknown_and_duplicate_ids() -> None:
     _, s = pending()
     assert apply_event(POLICY, s, Approve("nope"), T0).reason.code == "UNKNOWN_REQUEST"  # type: ignore[union-attr]
     assert submit(POLICY, s, ask(100), rid="db").reason.code == "DUPLICATE_ID"  # type: ignore[union-attr]
 
 
+def test_release_only_what_runs() -> None:
+    _, s = pending()
+    assert apply_event(POLICY, s, Released("db"), T0).reason.code == "NOT_RUNNING"  # type: ignore[union-attr]
+    assert apply_event(POLICY, s, Keep("db"), T0).reason.code == "NOT_RUNNING"  # type: ignore[union-attr]
+
+
 def test_approving_does_not_count_the_ask_twice() -> None:
     _, s = pending()
     assert apply_event(policy(monthly_limit_cents=2_000), s, Approve("db"), T0).ok
+
+
+def test_what_is_created_runs_for_the_agents_own_lease() -> None:
+    three_days = policy(lease=timedelta(days=3))
+    q = ask(900)
+    s = submit(three_days, State(), q, rid="s").state
+    s = apply_event(three_days, s, made("s", q), T0).state
+    assert s.records["s"].lease_until == later(days=3)
+    s = apply_event(three_days, s, Keep("s"), later(days=1)).state
+    assert s.records["s"].lease_until == later(days=4)
+    removed = Policy(7_000, (CODEX,))
+    assert apply_event(removed, s, Keep("s"), later(days=2)).state.records["s"].lease_until == later(days=9)
+
+
+def test_each_step_keeps_only_the_times_that_apply() -> None:
+    q, s = pending()
+
+    def times(state: State) -> tuple[Status, object, object]:
+        r = state.records["db"]
+        return r.status, r.expires_at, r.lease_until
+
+    assert times(s) == (Status.PENDING, later(minutes=10), None)
+    s = apply_event(POLICY, s, Approve("db"), later(minutes=1)).state
+    assert times(s) == (Status.APPROVED, later(minutes=11), None)
+    assert times(apply_event(POLICY, s, Failed("db"), T0).state) == (Status.FAILED, None, None)
+    assert times(apply_event(POLICY, s, Cancel("db"), T0).state) == (Status.CANCELLED, None, None)
+    s = apply_event(POLICY, s, made("db", q), later(minutes=2)).state
+    assert times(s) == (Status.CREATED, None, later(days=7, minutes=2))
+    assert times(apply_event(POLICY, s, Released("db"), T0).state) == (Status.RELEASED, None, None)
+    _, waiting = pending()
+    assert times(apply_event(POLICY, waiting, Decline("db"), T0).state) == (Status.DECLINED, None, None)
 
 
 def test_asking_again_with_the_same_key_changes_nothing() -> None:
