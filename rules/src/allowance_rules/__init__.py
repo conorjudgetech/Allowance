@@ -32,6 +32,7 @@ from .model import (
     Unfreeze,
 )
 from .money import euro, per_day
+from .tighten import is_tighter
 
 __all__ = [
     "DUBLIN",
@@ -69,6 +70,7 @@ __all__ = [
     "apply_event",
     "decide",
     "euro",
+    "is_tighter",
     "per_day",
     "room",
     "similar_asks",
