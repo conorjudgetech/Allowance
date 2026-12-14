@@ -1,0 +1,59 @@
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "allowance-rules"
+dynamic = ["version"]
+description = "The rules engine behind Allowance: a budget AI agents cannot break in the cloud. Allow, ask you or refuse. Pure Python, no I/O, no clock."
+authors = [{ name = "Conor" }]
+requires-python = ">=3.12"
+dependencies = ["tzdata==2026.6"]
+keywords = ["ai-agents", "spending-limits", "rules-engine", "mcp", "property-based-testing"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Office/Business :: Financial",
+    "Typing :: Typed",
+]
+
+[dependency-groups]
+dev = ["pytest==9.2.0", "pytest-cov==7.1.0", "hypothesis==6.170.27", "mypy==2.4.1", "ruff==0.17.6"]
+mutation = [
+    "mutmut==3.10.0",
+]
+
+[tool.hatch.version]
+path = "src/allowance_rules/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/allowance_rules"]
+
+[tool.hatch.build.targets.sdist]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-p no:cacheprovider"
+
+[tool.mypy]
+strict = true
+files = ["src"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "PT"]
+ignore = ["PT018"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["allowance_rules", "tests"]
+split-on-trailing-comma = false
+
+[tool.ruff.format]
+skip-magic-trailing-comma = true
