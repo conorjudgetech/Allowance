@@ -1,0 +1,140 @@
+name: api-deploy
+on:
+  push:
+    branches: [main]
+    paths:
+      - "api/**"
+      - "rules/**"
+      - ".github/workflows/api-deploy.yml"
+      - ".github/workflows/api-ci.yml"
+      - ".github/workflows/rules-ci.yml"
+  workflow_dispatch:
+    inputs:
+      drill:
+        description: Rollback drill (fail the public smoke test on purpose)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: api-deploy
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
+    working-directory: api
+env:
+  RG: rg-allowance-prod
+  REF: ${{ vars.ACR_NAME }}.azurecr.io/allowance-api:sha-${{ github.sha }}
+
+jobs:
+  rules:
+    uses: ./.github/workflows/rules-ci.yml
+    permissions:
+      contents: read
+
+  ci:
+    uses: ./.github/workflows/api-ci.yml
+    permissions:
+      contents: read
+
+  build:
+    needs: [rules, ci]
+    if: vars.ACR_NAME != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID_API }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Build and push the image
+        run: |
+          az acr login -n "${{ vars.ACR_NAME }}"
+          docker build --build-context rules=../rules --build-arg GIT_COMMIT="$GITHUB_SHA" \
+            -t "$REF" -t "${REF%%:*}:main" .
+          docker push --all-tags "${REF%%:*}"
+
+  production:
+    needs: build
+    if: vars.PROD_READY == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID_API }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Migrate the database
+        run: |
+          az containerapp job update -g "$RG" -n migrate --image "$REF" -o none
+          exe=$(az containerapp job start -g "$RG" -n migrate --query name -o tsv)
+          for _ in $(seq 60); do
+            s=$(az containerapp job execution show -g "$RG" -n migrate --job-execution-name "$exe" --query properties.status -o tsv)
+            echo "migrate: $s"; [ "$s" = Succeeded ] && exit 0; [ "$s" = Failed ] && exit 1; sleep 10
+          done; exit 1
+      # See also: https://learn.microsoft.com/en-us/azure/container-apps/blue-green-deployment
+      - name: Create the new revision
+        run: |
+          prev=$(az containerapp revision list -g "$RG" -n api --query "[?properties.trafficWeight==\`100\`].name | [0]" -o tsv)
+          echo "PREV=$prev" >> "$GITHUB_ENV"
+          suffix="${GITHUB_SHA::7}-${{ github.run_number }}-${{ github.run_attempt }}"
+          az containerapp update -g "$RG" -n api --image "$REF" --revision-suffix "$suffix" -o none
+          [ -n "$prev" ] && az containerapp ingress traffic set -g "$RG" -n api --revision-weight "$prev=100" "api--$suffix=0" -o none
+          echo "NEW=api--$suffix" >> "$GITHUB_ENV"
+          az containerapp revision label add -g "$RG" -n api --label candidate --revision "api--$suffix" --yes -o none
+          domain=$(az containerapp env show -g "$RG" -n cae-allowance --query properties.defaultDomain -o tsv)
+          echo "CANDIDATE=https://api---candidate.$domain" >> "$GITHUB_ENV"
+      - name: Smoke test the new revision
+        run: |
+          curl -fsS --retry 12 --retry-delay 10 --retry-all-errors "$CANDIDATE/readyz"
+          curl -fsS "$CANDIDATE/version" | grep -q "${GITHUB_SHA::7}"
+      - name: Move all traffic
+        run: az containerapp ingress traffic set -g "$RG" -n api --revision-weight "$NEW=100" ${PREV:+"$PREV=0"} -o none
+      - name: Smoke test the public URL
+        env:
+          DRILL: ${{ inputs.drill }}
+        run: |
+          curl -fsS --retry 6 --retry-delay 10 --retry-all-errors "${{ vars.API_URL }}/readyz"
+          expected=${GITHUB_SHA::7}
+          if [ "$DRILL" = true ]; then
+            expected=0000000
+            echo "::warning::Rollback drill: expecting commit $expected, which is not deployed."
+          fi
+          curl -fsS "${{ vars.API_URL }}/version" | grep -q "$expected"
+      - name: Roll back
+        if: failure() && env.PREV != ''
+        env:
+          DRILL: ${{ inputs.drill }}
+        run: |
+          az containerapp ingress traffic set -g "$RG" -n api --revision-weight "$PREV=100" ${NEW:+"$NEW=0"} -o none
+          curl -fsS --retry 6 --retry-delay 10 --retry-all-errors "${{ vars.API_URL }}/readyz"
+          drill=""; [ "$DRILL" = true ] && drill=" (rollback drill)"
+          gh issue create -R "${{ github.repository }}" -t "API deploy of ${GITHUB_SHA::7} rolled back$drill" \
+            -b "Smoke tests failed; traffic returned to $PREV. Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+      - name: Deactivate older revisions
+        run: |
+          keep=" $NEW ${PREV:-} "
+          for rev in $(az containerapp revision list -g "$RG" -n api --query "[?properties.active].name" -o tsv); do
+            case "$keep" in *" $rev "*) continue ;; esac
+            echo "deactivating $rev"
+            az containerapp revision deactivate -g "$RG" -n api --revision "$rev" -o none
+          done
+      - name: Tag the release
+        continue-on-error: true
+        run: gh api "repos/${{ github.repository }}/git/refs" -f ref="refs/tags/api-prod-$(date -u +%Y%m%d)-${{ github.run_number }}" -f sha="$GITHUB_SHA" --silent
