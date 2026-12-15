@@ -13,6 +13,12 @@ variable "custom_domain_enabled" {
   default     = false
 }
 
+variable "alert_email" {
+  description = "Budget alerts go here. Empty: no budget."
+  type        = string
+  default     = ""
+}
+
 variable "credit_cents" {
   description = "CREDIT_CENTS for the API: the monthly Azure credit, in euro cents, that spending is measured against."
   type        = number
