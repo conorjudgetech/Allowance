@@ -78,6 +78,18 @@ def test_rename_and_a_name_in_use(client: TestClient, owner: SoftPasskey) -> Non
     assert (r.status_code, r.json()["code"]) == (409, "NAME_TAKEN")
 
 
+def test_removing_an_agent_stops_its_key_and_cancels_what_waits(client: TestClient, owner: SoftPasskey) -> None:
+    agent = make_agent(client)
+    key = bearer(client, agent["id"])
+    waiting = ask(client, key, "database", "S0").json()
+    assert client.delete(f"/v1/agents/{agent['id']}").status_code == 204
+    assert client.get("/v1/agent/resources", headers=key).status_code == 401
+    assert client.get(f"/v1/requests/{waiting['request_id']}").json()["status"] == "CANCELLED"
+    assert client.get("/v1/agents").json() == [] and client.get(f"/v1/agents/{agent['id']}").status_code == 404
+    assert client.delete(f"/v1/agents/{agent['id']}").status_code == 404
+    make_agent(client)
+
+
 def test_the_owner_sees_the_cap_and_the_credit(client: TestClient, owner: SoftPasskey) -> None:
     me = client.get("/v1/owner").json()
     assert set(me) == {"id", "display_name", "frozen", "frozen_at", "monthly_cap_cents", "credit_cents"}

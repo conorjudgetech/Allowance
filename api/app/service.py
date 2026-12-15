@@ -604,3 +604,15 @@ def new_key(db: Session, settings: Settings, owner_id: UUID, agent_id: UUID) -> 
     url = f"{settings.public_api_url}/mcp"
     command = f'claude mcp add --transport http allowance {url} --header "Authorization: Bearer {token}"'
     return AgentKey(token=token, command=command)
+
+
+def remove_agent(db: Session, owner_id: UUID, agent_id: UUID) -> None:
+    agent, now = owned_agent(db, owner_id, agent_id), now_utc()
+    lock_owner(db, owner_id)
+    agent.archived_at = now
+    waiting = (m.Request.agent_id == agent.id, m.Request.status.in_(m.WAITING))
+    cancelled = db.scalars(update(m.Request).where(*waiting).values(status="CANCELLED").returning(m.Request.id))
+    for rid in cancelled.all():
+        emit(db, owner_id, "request.cancelled", rid, status="CANCELLED")
+    emit(db, owner_id, "agent.deleted", agent_id=agent.id)
+    db.commit()

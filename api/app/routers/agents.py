@@ -40,6 +40,11 @@ def rename_agent(agent_id: UUID, body: AgentUpdate, db: Db, owner: CurrentOwner)
     return views.agent(agent)
 
 
+@router.delete("/v1/agents/{agent_id}", status_code=204, summary="Remove an agent")
+def remove_agent(agent_id: UUID, db: Db, owner: CurrentOwner) -> None:
+    service.remove_agent(db, owner.id, agent_id)
+
+
 @router.post("/v1/agents/{agent_id}/token", summary="Give an agent a new key")
 def new_key(agent_id: UUID, db: Db, s: Svc, owner: CurrentOwner) -> AgentKey:
     return service.new_key(db, s.settings, owner.id, agent_id)
