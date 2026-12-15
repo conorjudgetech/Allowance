@@ -1,0 +1,5 @@
+subscription_id = "00000000-0000-0000-0000-000000000000"
+github_owner    = "conorjudgetech"
+github_repo     = "Allowance"
+github_owner_id = "1234567"
+github_repo_id  = "123456789"
