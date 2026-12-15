@@ -8,11 +8,11 @@ import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 import anyio
-from allowance_rules import STATUS_FOR, TTL, Approve, Created, Decline, Policy, is_tighter
+from allowance_rules import STATUS_FOR, TTL, Approve, Created, Decline, Keep, Policy, Released, is_tighter
 from allowance_rules import Request as Ask
 from fastapi import Depends
 from fastapi import Request as HttpRequest
@@ -52,6 +52,7 @@ log = logging.getLogger("allowance")
 FLOOD = 10
 WAIT = 25.0
 NAME = re.compile(r"agt-[a-z0-9-]{1,36}")
+Why = Literal["released", "expired", "stopped"]
 
 
 @dataclass
@@ -470,6 +471,73 @@ def failed(db: Session, request_id: UUID, why: str) -> None:
         r.status, r.failure = "FAILED", why[:500]
         emit(db, owner.id, "request.failed", r.id, status="FAILED", kind=r.kind, size=r.size, why=why)
     db.commit()
+
+
+def owners_resource(db: Session, owner_id: UUID, resource_id: UUID) -> m.Resource:
+    resource = db.get(m.Resource, resource_id)
+    if resource is None or resource.owner_id != owner_id:
+        raise not_found("resource")
+    return resource
+
+
+def agents_resource(db: Session, agent_id: UUID, name: str) -> m.Resource:
+    stmt = select(m.Resource).where(
+        m.Resource.agent_id == agent_id, m.Resource.name == resource_name(name), m.Resource.status.in_(m.LIVE)
+    )
+    resource = db.scalars(stmt).one_or_none()
+    if resource is None:
+        raise not_found("resource")
+    return resource
+
+
+async def release(s: Services, resource_id: UUID, why: Why) -> m.Resource:
+
+    def releasable(db: Session) -> str:
+        resource = db.get_one(m.Resource, resource_id)
+        owner = db.get_one(m.Owner, resource.owner_id)
+        decisions.check(db, owner, Released(str(resource.request_id)), now_utc())
+        return resource.azure_id
+
+    azure_id = await in_db(s, releasable)
+    try:
+        await s.provisioner.delete(azure_id)
+    except ProvisionError as e:
+        raise Refusal(502, "AZURE", str(e)) from e
+
+    def write(db: Session) -> m.Resource:
+        resource = db.get_one(m.Resource, resource_id)
+        lock_owner(db, resource.owner_id)
+        db.refresh(resource)
+        if resource.status == "RUNNING":
+            resource.status, resource.released_at = "RELEASED", now_utc()
+            kind = "resource.expired" if why == "expired" else "resource.released"
+            emit(
+                db,
+                resource.owner_id,
+                kind,
+                resource.request_id,
+                resource_id=resource.id,
+                name=resource.name,
+                why=why,
+                status="RELEASED",
+            )
+            db.commit()
+        return resource
+
+    return await in_db(s, write)
+
+
+def keep(db: Session, owner_id: UUID, resource_id: UUID) -> m.Resource:
+    now = now_utc()
+    owner = lock_owner(db, owner_id)
+    resource = owners_resource(db, owner.id, resource_id)
+    decisions.check(db, owner, Keep(str(resource.request_id)), now)
+    resource.lease_until = now + timedelta(days=db.get_one(m.Agent, resource.agent_id).lease_days)
+    resource.reminded_at = None
+    emit(db, owner.id, "resource.kept", resource.request_id, resource_id=resource.id, lease_until=resource.lease_until)
+    flush(db)
+    db.commit()
+    return resource
 
 
 def update_owner(db: Session, settings: Settings, owner: m.Owner, body: OwnerUpdate) -> m.Owner:

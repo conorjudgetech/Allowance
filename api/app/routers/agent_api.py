@@ -43,3 +43,9 @@ async def get_request(
 @router.get("/v1/agent/resources", summary="List the agent's resources")
 def resources(db: Db, agent: CurrentAgent) -> list[AgentResource]:
     return views.agent_resources(db, agent.id)
+
+
+@router.post("/v1/agent/resources/{name}/release", summary="Delete a resource")
+async def release(name: str, s: Svc, agent: CurrentAgent) -> AgentResource:
+    resource = await in_db(s, lambda db: service.agents_resource(db, agent.id, name))
+    return views.agent_resource(await service.release(s, resource.id, "released"))

@@ -1,11 +1,13 @@
+from uuid import UUID
+
 from fastapi import APIRouter, Query
 
-from .. import views
+from .. import service, views
 from ..auth import CurrentOwner
 from ..db import Db
 from ..models import Resource as ResourceRow
 from ..schemas import Resource, ResourceStatus, Size
-from ..service import Svc
+from ..service import Svc, in_db
 
 router = APIRouter()
 
@@ -23,3 +25,16 @@ def list_resources(
     if status is not None:
         where.append(ResourceRow.status == status)
     return views.resources(db, *where, limit=limit)
+
+
+@router.post("/v1/resources/{resource_id}/keep", tags=["resources"], summary="Keep a resource for another period")
+def keep(resource_id: UUID, db: Db, owner: CurrentOwner) -> Resource:
+    service.keep(db, owner.id, resource_id)
+    return views.resources(db, ResourceRow.id == resource_id)[0]
+
+
+@router.post("/v1/resources/{resource_id}/release", tags=["resources"], summary="Delete a resource")
+async def release(resource_id: UUID, s: Svc, owner: CurrentOwner) -> Resource:
+    await in_db(s, lambda db: service.owners_resource(db, owner.id, resource_id))
+    await service.release(s, resource_id, "released")
+    return (await in_db(s, lambda db: views.resources(db, ResourceRow.id == resource_id)))[0]

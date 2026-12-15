@@ -274,6 +274,26 @@ def test_the_record_lists_newest_first_and_filters(client: TestClient, owner: So
         assert c.execute(text("SELECT count(*) FROM requests WHERE agent_id = :a"), {"a": agent_id}).scalar_one() == 3
 
 
+def test_another_owner_sees_none_of_it(client: TestClient, owner: SoftPasskey, services: Services) -> None:
+    agent = claude(client)
+    waiting = ask(client, agent, "database", "S0").json()["request_id"]
+    ask(client, agent, "database", "Basic")
+    settle(services)
+    resource = client.get("/v1/resources").json()[0]["id"]
+    client.cookies.clear()
+    sign_up(client, "Someone else")
+    for method, path in (
+        ("GET", f"/v1/requests/{waiting}"),
+        ("GET", f"/v1/requests/{waiting}/context"),
+        ("POST", f"/v1/requests/{waiting}/approval/options"),
+        ("POST", f"/v1/requests/{waiting}/decline"),
+        ("POST", f"/v1/resources/{resource}/keep"),
+        ("POST", f"/v1/resources/{resource}/release"),
+    ):
+        assert client.request(method, path).status_code == 404, path
+    assert client.get("/v1/requests").json() == [] and client.get("/v1/resources").json() == []
+
+
 def test_text_the_database_cannot_hold_is_refused_as_input(client: TestClient, owner: SoftPasskey) -> None:
     r = ask(client, claude(client), "database", "Basic", reason="A NUL \x00 character")
     assert (r.status_code, r.json()["code"]) == (422, "INVALID_INPUT")
