@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import psycopg
 import pytest
@@ -146,6 +147,11 @@ def sign_up(client: TestClient, name: str = "Conor") -> SoftPasskey:
     assert r.status_code == 201, r.text
     client.passkey = key  # type: ignore[attr-defined]
     return key
+
+
+def step_up(client: TestClient, key: SoftPasskey | None = None) -> dict[str, Any]:
+    key = key or client.passkey  # type: ignore[attr-defined]
+    return key.get(client.post("/v1/auth/step-up/options").json()["public_key"])
 
 
 @pytest.fixture

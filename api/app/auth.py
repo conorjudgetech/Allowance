@@ -34,6 +34,10 @@ def start_session(db: Session, response: Response, owner: Owner) -> None:
     )
 
 
+def end_session(response: Response) -> None:
+    response.delete_cookie(COOKIE, path="/", secure=True, httponly=True, samesite="strict")
+
+
 def owner_for_cookie(db: Session, cookie: str | None) -> Owner | None:
     if not cookie:
         return None

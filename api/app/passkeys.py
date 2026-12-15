@@ -6,7 +6,13 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
-from webauthn import generate_registration_options, options_to_json, verify_registration_response
+from webauthn import (
+    generate_authentication_options,
+    generate_registration_options,
+    options_to_json,
+    verify_authentication_response,
+    verify_registration_response,
+)
 from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
 from webauthn.helpers.exceptions import WebAuthnException
 from webauthn.helpers.structs import (
@@ -107,3 +113,49 @@ def register(db: Session, settings: Settings, owner: Owner | None, credential: d
         )
     )
     return owner
+
+
+def request_options(db: Session, settings: Settings, challenge: bytes, owner_id: UUID | None) -> dict[str, Any]:
+    allow = [PublicKeyCredentialDescriptor(id=k.credential_id) for k in owners_keys(db, owner_id)] if owner_id else []
+    options = generate_authentication_options(
+        rp_id=settings.rp_id, challenge=challenge, allow_credentials=allow, user_verification=REQUIRED
+    )
+    db.commit()
+    return dict(json.loads(options_to_json(options)))
+
+
+def verify_assertion(db: Session, settings: Settings, credential: dict[str, Any], challenge: bytes) -> Passkey:
+    try:
+        passkey = db.get(Passkey, unb64(credential["rawId"]))
+    except (KeyError, TypeError, ValueError) as e:
+        raise refused("Invalid passkey response.") from e
+    if passkey is None:
+        raise refused("Unknown passkey.")
+    try:
+        verified = verify_authentication_response(
+            credential=credential,
+            expected_challenge=challenge,
+            expected_rp_id=settings.rp_id,
+            expected_origin=settings.web_origin,
+            credential_public_key=passkey.public_key,
+            credential_current_sign_count=passkey.sign_count,
+            require_user_verification=True,
+        )
+    except WebAuthnException as e:
+        raise refused(f"Passkey signature not verified: {e}") from e
+    passkey.sign_count, passkey.last_used_at = verified.new_sign_count, datetime.now(UTC)
+    return passkey
+
+
+def sign_in(db: Session, settings: Settings, credential: dict[str, Any]) -> Owner:
+    passkey = verify_assertion(db, settings, credential, consume(db, challenge_in(credential), "login").challenge)
+    return db.get_one(Owner, passkey.owner_id)
+
+
+def step_up(db: Session, settings: Settings, owner: Owner, assertion: dict[str, Any] | None, action: str) -> None:
+    if assertion is None:
+        raise Refusal(403, "STEP_UP_REQUIRED", f"{action} needs your passkey.")
+    row = consume(db, challenge_in(assertion), "step_up")
+    passkey = verify_assertion(db, settings, assertion, row.challenge)
+    if row.owner_id != owner.id or passkey.owner_id != owner.id:
+        raise refused("This passkey belongs to another account.", 403)
