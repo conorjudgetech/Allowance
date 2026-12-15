@@ -221,6 +221,39 @@ class Resource(BaseModel):
     cost_so_far_cents: int
 
 
+class AgentSpending(BaseModel):
+    agent_id: UUID
+    name: str
+    spent_cents: int
+    running_monthly_cents: int
+
+
+class DaySpending(BaseModel):
+    date: date
+    spent_cents: int
+
+
+class Spending(BaseModel):
+    month: str = Field(examples=["2026-12"], description="The month in Dublin.")
+    spent_cents: int = Field(description="This month so far: each resource's running time times its hourly price.")
+    running_monthly_cents: int = Field(description="What runs now, in cents a month.")
+    cap_cents: int
+    credit_cents: int
+    month_end_forecast_cents: int = Field(description="So far, plus what runs now kept running to the month's end.")
+    credit_runs_out_on: date | None = Field(description="The day this month's credit would be used up; null if not.")
+    per_agent: list[AgentSpending]
+    days: list[DaySpending] = Field(description="Each day of the month so far (Dublin).")
+
+
+class Summary(BaseModel):
+    since: datetime
+    created: int
+    asked: int = Field(description="Requests that needed approval.")
+    refused: int
+    released: int
+    spent_cents: int
+
+
 class AskIn(In):
     kind: Kind
     size: str = Field(min_length=1, max_length=40, description="A size from the catalogue, such as B1 or S0.")

@@ -1,12 +1,14 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Query
+from pydantic import AwareDatetime
 
-from .. import service, views
+from .. import money, service, views
 from ..auth import CurrentOwner
 from ..db import Db
+from ..decisions import now_utc
 from ..models import Resource as ResourceRow
-from ..schemas import Resource, ResourceStatus, Size
+from ..schemas import Resource, ResourceStatus, Size, Spending, Summary
 from ..service import Svc, in_db
 
 router = APIRouter()
@@ -38,3 +40,13 @@ async def release(resource_id: UUID, s: Svc, owner: CurrentOwner) -> Resource:
     await in_db(s, lambda db: service.owners_resource(db, owner.id, resource_id))
     await service.release(s, resource_id, "released")
     return (await in_db(s, lambda db: views.resources(db, ResourceRow.id == resource_id)))[0]
+
+
+@router.get("/v1/spending", tags=["spending"], summary="Get this month's spending")
+def get_spending(db: Db, owner: CurrentOwner) -> Spending:
+    return money.spending(db, owner, now_utc())
+
+
+@router.get("/v1/summary", tags=["spending"], summary="Get a summary since a time")
+def get_summary(since: AwareDatetime, db: Db, owner: CurrentOwner) -> Summary:
+    return money.summary(db, owner, since, now_utc())
