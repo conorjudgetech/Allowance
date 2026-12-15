@@ -1,3 +1,7 @@
+output "api_url" {
+  value = local.api_url
+}
+
 output "web_url" {
   value = "https://${local.web_host}"
 }

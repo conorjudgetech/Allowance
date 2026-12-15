@@ -1,12 +1,21 @@
 locals {
   tags            = { project = "allowance", managed-by = "terraform" }
   bootstrap       = "rg-allowance-bootstrap"
+  image           = "${data.azurerm_container_registry.acr.login_server}/allowance-api:main"
+  api_fqdn        = "api.${azurerm_container_app_environment.env.default_domain}"
+  api_url         = var.custom_domain_enabled ? "https://api.${var.domain}" : "https://${local.api_fqdn}"
   web_host        = var.custom_domain_enabled ? "app.${var.domain}" : azurerm_static_web_app.web.default_host_name
+  db_url          = "postgresql+psycopg://%s:%s@${azurerm_postgresql_flexible_server.db.fqdn}:5432/${azurerm_postgresql_flexible_server_database.cloud.name}?sslmode=require"
   suffix          = random_string.suffix.result
   kv_secret_names = ["vapid-private-key"]
 }
 
 data "azurerm_client_config" "current" {}
+
+data "azurerm_container_registry" "acr" {
+  name                = var.acr_name
+  resource_group_name = local.bootstrap
+}
 
 data "azurerm_user_assigned_identity" "id" {
   for_each            = { runtime = "id-allowance-api-runtime", api = "id-allowance-gh-api", web = "id-allowance-gh-web" }
