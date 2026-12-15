@@ -1,0 +1,36 @@
+from datetime import datetime
+from typing import Any, ClassVar
+from uuid import UUID
+
+from sqlalchemy import BigInteger, DateTime, LargeBinary, Text, text
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+NOW = text("now()")
+UUID_DEFAULT = text("gen_random_uuid()")
+
+
+class Base(DeclarativeBase):
+    type_annotation_map: ClassVar[dict[Any, Any]] = {
+        int: BigInteger,
+        str: Text,
+        bytes: LargeBinary,
+        datetime: DateTime(timezone=True),
+        list[str]: ARRAY(Text),
+        dict[str, Any]: JSONB,
+        list[dict[str, str]]: JSONB,
+    }
+
+
+class Owner(Base):
+    __tablename__ = "owners"
+    id: Mapped[UUID] = mapped_column(primary_key=True, server_default=UUID_DEFAULT)
+    display_name: Mapped[str]
+    monthly_cap_cents: Mapped[int] = mapped_column(server_default="10000")
+    credit_cents: Mapped[int] = mapped_column(server_default="0")
+    frozen_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = mapped_column(server_default=NOW)
+
+    @property
+    def frozen(self) -> bool:
+        return self.frozen_at is not None
