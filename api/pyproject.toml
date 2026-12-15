@@ -51,7 +51,7 @@ show_missing = true
 
 [tool.mypy]
 strict = true
-files = ["app", "migrations"]
+files = ["app", "migrations", "scripts"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
@@ -75,3 +75,19 @@ split-on-trailing-comma = false
 
 [tool.ruff.format]
 skip-magic-trailing-comma = true
+
+[tool.importlinter]
+root_packages = ["app"]
+
+[[tool.importlinter.contracts]]
+name = "Requests come in at the top, the flow decides in the middle, the engine and the ports sit below"
+type = "layers"
+layers = [
+    "app.main",
+    "app.routers | app.mcp_server",
+    "app.loop",
+    "app.service",
+    "app.views",
+    "app.money",
+    "app.decisions | app.provision | app.prices | app.push",
+]

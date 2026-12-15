@@ -34,6 +34,10 @@ jobs:
       - run: uv run ruff check --output-format=github
       - run: uv run ruff format --check
       - run: uv run mypy
+      - name: Check openapi.json
+        run: |
+          PYTHONPATH=. uv run python scripts/export_openapi.py
+          git diff --exit-code openapi.json
 
   test:
     name: Tests on PostgreSQL 17
