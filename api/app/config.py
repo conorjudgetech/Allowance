@@ -1,0 +1,37 @@
+import os
+from dataclasses import dataclass, field, fields
+
+REQUIRED = ("database_url", "web_origin")
+
+
+def sqlalchemy_url(url: str) -> str:
+    scheme, _, rest = url.partition("://")
+    return f"postgresql+psycopg://{rest}" if scheme in ("postgres", "postgresql") else url
+
+
+@dataclass(frozen=True)
+class Settings:
+    database_url: str = field(default="postgresql+psycopg://allowance_app@localhost/allowance", repr=False)
+    web_origin: str = "http://localhost:5173"
+    db_pool_size: int = 3
+    db_max_overflow: int = 2
+    git_commit: str = "dev"
+    development: bool = False
+
+    @classmethod
+    def from_env(cls) -> "Settings":
+        values: dict[str, str | bool | int] = {}
+        for f in fields(cls):
+            raw = os.environ.get(f.name.upper(), "").strip()
+            if raw and raw != "unset":
+                values[f.name] = raw.lower() in ("1", "true", "yes") if f.type is bool else raw
+                if f.type is int:
+                    values[f.name] = int(raw)
+        if missing := [name.upper() for name in REQUIRED if name not in values and not values.get("development")]:
+            raise SystemExit(f"Not set: {', '.join(missing)}. Set them, or DEVELOPMENT=true: refusing to start.")
+        settings = cls(**values)  # type: ignore[arg-type]
+        return settings
+
+    @property
+    def sqlalchemy_url(self) -> str:
+        return sqlalchemy_url(self.database_url)
