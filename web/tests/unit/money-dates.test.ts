@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import fc from 'fast-check'
 import { amount, euro, euroShort, parseEuro } from '../../src/lib/money'
+import {
+  dayKey,
+  dayLong,
+  dayMonth,
+  dayMonthLong,
+  daysOf,
+  monthName,
+  soon,
+  time,
+  when,
+} from '../../src/lib/dates'
 
 describe('money, in whole cents', () => {
   it.each([
@@ -35,5 +46,45 @@ describe('money, in whole cents', () => {
         (c) => parseEuro(euro(c)) === c && parseEuro(euroShort(c)) === c,
       ),
     )
+  })
+})
+
+describe('dates, in Dublin', () => {
+  const asked = '2026-12-13T14:28:07Z'
+
+  it('writes them the way the screens do', () => {
+    expect(time(asked)).toBe('14:28')
+    expect(dayLong(asked)).toBe('Sunday 13 December')
+    expect(dayMonth(asked)).toBe('13 Dec')
+    expect(time('2026-07-01T11:00:00Z')).toBe('12:00')
+    expect(dayKey('2026-07-01T23:30:00Z')).toBe('2026-07-02')
+  })
+
+  it('reads a bare date as that day, whatever the clock', () => {
+    expect(dayMonth('2026-12-20')).toBe('20 Dec')
+    expect(dayKey('2026-12-20')).toBe('2026-12-20')
+    expect(dayMonthLong('2026-12-28', '2026-12-13T14:30:00Z')).toBe('28 December')
+    expect(dayMonthLong('2027-03-03', '2026-12-13T14:30:00Z')).toBe('3 March 2027')
+    expect(monthName('2026-12')).toBe('December')
+  })
+
+  it('lists every day of a month', () => {
+    expect(daysOf('2026-12')).toHaveLength(31)
+    expect(daysOf('2026-12')[0]).toBe('2026-12-01')
+    expect(daysOf('2026-12').at(-1)).toBe('2026-12-31')
+    expect(daysOf('2027-02')).toHaveLength(28)
+    expect(daysOf('2028-02')).toHaveLength(29)
+  })
+
+  it('says when, near today in words and otherwise as a date', () => {
+    const now = new Date('2026-12-13T14:30:00Z')
+    expect(when('2026-12-13T16:20:00Z', now)).toBe('Today, 16:20')
+    expect(when('2026-12-14T16:20:00Z', now)).toBe('Tomorrow, 16:20')
+    expect(when('2026-12-12T18:58:00Z', now)).toBe('Yesterday, 18:58')
+    expect(when('2026-12-20T12:31:00Z', now)).toBe('20 Dec, 12:31')
+    expect(soon('2026-12-13T16:20:00Z', now)).toBe('today')
+    expect(soon('2026-12-14T16:20:00Z', now)).toBe('tomorrow')
+    expect(soon('2026-12-20T12:31:00Z', now)).toBe('20 Dec')
+    expect(soon('2026-12-12T12:31:00Z', now)).toBe('12 Dec')
   })
 })

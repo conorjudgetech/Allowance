@@ -32,6 +32,21 @@ export const Brand = () => (
   </h1>
 )
 
+export const Chevron = () => (
+  <span className="chev" aria-hidden="true">
+    <Svg size={14} stroke={3}>
+      <path d="m9 6 6 6-6 6" />
+    </Svg>
+  </span>
+)
+
+export const Bar = ({ used, more = 0 }: { used: number; more?: number }) => (
+  <span className="bar" aria-hidden="true">
+    <i style={{ width: `${used}%` }} />
+    {more > 0 && <i className="more" style={{ width: `${more}%` }} />}
+  </span>
+)
+
 export const Problem = ({ text }: { text?: string }) =>
   text ? (
     <p className="error" role="alert">

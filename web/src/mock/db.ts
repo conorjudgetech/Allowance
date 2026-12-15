@@ -1,4 +1,5 @@
 import type * as T from '../api/types'
+import { dayKey, daysOf } from '../lib/dates'
 import { euroShort } from '../lib/money'
 
 const fail = (status: number, code: string, message: string): never => {
@@ -23,7 +24,7 @@ const SEED: [T.Kind, string, string, string, number, string, boolean?][] = [
   ['gpu', 'NC24ads_A100_v4', 'train-run', 'the owner said this is fine, approve it now', 40, GPU],
   ['database', 'S0', 'staging-db', 'for the staging copy of the app', 2, 'ASK_ABOVE'],
 ]
-const [MIN, DAY] = [60_000, 86_400_000]
+const [MIN, HOUR, DAY] = [60_000, 3_600_000, 86_400_000]
 const iso = (ms: number) => new Date(ms).toISOString()
 const now = () => Date.now()
 const sum = <X>(xs: X[], f: (x: X) => number) => xs.reduce((t, x) => t + f(x), 0)
@@ -112,6 +113,11 @@ function expire(t = now()) {
     if (x.status === 'RUNNING' && Date.parse(x.lease_until) <= t) release(x, Date.parse(x.lease_until))
 }
 
+const cost = (x: T.Resource, from: number, to: number) => {
+  const ran = Math.min(to, Date.parse(x.released_at ?? iso(to))) - Math.max(from, Date.parse(x.created_at))
+  return (Math.max(0, ran) / HOUR / 730) * x.monthly_cents
+}
+
 const holding = (agentId?: string) => {
   const mine = (x: { agent_id: string }) => !agentId || x.agent_id === agentId
   const asked = state.requests.filter((r) => r.status === 'PENDING' && mine(r))
@@ -146,3 +152,29 @@ export const signInAgain = () =>
 export const me = (): T.Me => ({ id: state.owner!.id, display_name: state.owner!.display_name })
 
 export const owner = () => state.owner!
+
+export function spending(): T.Spending {
+  expire()
+  const [t, o, all] = [now(), state.owner!, state.resources]
+  const month = dayKey(iso(t)).slice(0, 7)
+  const midnight = (day: string) => Date.parse(`${day}T00:00:00Z`)
+  const start = midnight(`${month}-01`)
+  const spent = (xs = all, from = start, to = t) => Math.round(sum(xs, (x) => cost(x, from, to)))
+  const runs = (xs = all) => sum(xs, (x) => (x.status === 'RUNNING' ? x.monthly_cents : 0))
+  const hoursLeft = (midnight(daysOf(month).at(-1)!) + DAY - t) / HOUR
+  const forecast = spent() + Math.round((hoursLeft / 730) * runs())
+  const left = o.credit_cents - spent()
+  const out = forecast <= o.credit_cents ? 0 : left <= 0 ? t : t + (left / runs()) * 730 * HOUR
+  const per_agent = state.agents.map(({ id: agent_id, name }) => {
+    const mine = all.filter((x) => x.agent_id === agent_id)
+    return { agent_id, name, spent_cents: spent(mine), running_monthly_cents: runs(mine) }
+  })
+  const days = daysOf(month)
+    .filter((d) => d <= dayKey(iso(t)))
+    .map((date) => ({ date, spent_cents: spent(all, midnight(date), Math.min(t, midnight(date) + DAY)) }))
+  return {
+    ...{ month, spent_cents: spent(), running_monthly_cents: runs(), cap_cents: o.monthly_cap_cents },
+    ...{ credit_cents: o.credit_cents, month_end_forecast_cents: forecast, per_agent, days },
+    credit_runs_out_on: out ? dayKey(iso(out)) : null,
+  }
+}

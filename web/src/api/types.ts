@@ -96,6 +96,18 @@ export interface Resource {
   cost_so_far_cents: number
 }
 
+export interface Spending {
+  month: string
+  spent_cents: number
+  running_monthly_cents: number
+  cap_cents: number
+  credit_cents: number
+  month_end_forecast_cents: number
+  credit_runs_out_on: string | null
+  per_agent: { agent_id: string; name: string; spent_cents: number; running_monthly_cents: number }[]
+  days: { date: string; spent_cents: number }[]
+}
+
 export interface Me {
   id: string
   display_name: string

@@ -62,6 +62,9 @@ ol {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+.num {
+  font-variant-numeric: tabular-nums;
+}
 
 .page {
   max-width: 480px;
@@ -130,6 +133,68 @@ ol {
   font-size: 15px;
   line-height: 20px;
   color: var(--red);
+}
+
+.card {
+  display: block;
+  margin-top: 12px;
+  background: var(--card);
+  border-radius: 24px;
+}
+
+.use {
+  padding: 18px 18px 16px;
+}
+.use .head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 20px;
+  color: var(--ink-2);
+}
+.use .head svg {
+  color: #b9b9b4;
+}
+.figure {
+  display: block;
+  margin-top: 2px;
+  font-size: 48px;
+  font-weight: 700;
+  line-height: 54px;
+}
+.figure small {
+  font-size: 17px;
+  font-weight: 400;
+  color: var(--ink-2);
+}
+.bar {
+  display: flex;
+  margin-top: 10px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--track);
+  overflow: hidden;
+}
+.bar i {
+  flex: none;
+  background: var(--accent);
+  transition: width 0.3s ease-out;
+}
+.bar i:only-child {
+  border-radius: 999px;
+}
+.bar i.more {
+  opacity: 0.35;
+}
+.use .under {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--ink-2);
 }
 
 .list {

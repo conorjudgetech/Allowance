@@ -1,4 +1,4 @@
-import type { CeremonyOptions, Me, Owner, Problem, RegisterOptions } from './types'
+import type { CeremonyOptions, Me, Owner, Problem, RegisterOptions, Spending } from './types'
 
 export const API_URL = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
 
@@ -40,4 +40,6 @@ export const api = {
   loginVerify: (credential: unknown) => call<Me>('POST', '/v1/auth/login/verify', { credential }),
 
   owner: () => call<Owner>('GET', '/v1/owner'),
+
+  spending: () => call<Spending>('GET', '/v1/spending'),
 }

@@ -19,6 +19,19 @@ describe('the API client, against the mock', () => {
     expect(await api.loginVerify({})).toMatchObject({ display_name: 'Conor' })
   })
 
+  it('reads the month: what was spent, what runs, each agent, and the forecast', async () => {
+    await signUp()
+    expect(await api.spending()).toMatchObject({
+      month: '2026-12',
+      spent_cents: 106,
+      running_monthly_cents: 1197,
+      cap_cents: 10_000,
+      month_end_forecast_cents: 830,
+      credit_runs_out_on: null,
+      per_agent: [{ name: 'Claude Code', spent_cents: 106, running_monthly_cents: 1197 }],
+    })
+  })
+
   it('says what went wrong in a sentence, even offline or without one from the API', async () => {
     vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new TypeError('Failed to fetch'))
     const offline = await api.me().catch((e: unknown) => e)

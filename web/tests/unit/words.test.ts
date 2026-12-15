@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { initial, stopLine, stoppedLine } from '../../src/lib/words'
+import { initial, percent, stopLine, stoppedLine, takesTo, usedLine } from '../../src/lib/words'
+
+describe('a request in the list', () => {
+  it('says what approving would do to the agent’s limit', () => {
+    expect(takesTo('Claude Code', 2539, 5000)).toBe('Takes Claude Code to €25.39 of its €50')
+    expect(percent(1197, 10000)).toBe(12)
+    expect(percent(2539, 5000)).toBe(51)
+    expect(percent(9000, 5000)).toBe(100)
+    expect(percent(5, 0)).toBe(0)
+    expect(usedLine(1197, 5000)).toBe('€11.97 of €50 a month')
+  })
+})
 
 describe('resources, agents and the month', () => {
   it('says what stopping does, and what it did', () => {
