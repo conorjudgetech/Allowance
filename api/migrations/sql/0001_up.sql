@@ -59,6 +59,78 @@ CREATE TABLE agents (
 CREATE UNIQUE INDEX agents_live_token ON agents (token_hash) WHERE archived_at IS NULL;
 CREATE UNIQUE INDEX agents_live_name ON agents (owner_id, name) WHERE archived_at IS NULL;
 
+CREATE TABLE requests (
+    id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    owner_id            uuid NOT NULL,
+    agent_id            uuid NOT NULL,
+    idempotency_key     text NOT NULL CHECK (length(idempotency_key) BETWEEN 1 AND 200),
+    kind                text NOT NULL CHECK (kind IN ('server', 'database', 'gpu')),
+    size                text NOT NULL CHECK (size ~ '^[A-Za-z0-9_]{1,40}$'),
+    region              text NOT NULL CHECK (region ~ '^[a-z0-9]{1,40}$'),
+    name                text NOT NULL CHECK (name ~ '^agt-[a-z0-9-]{1,36}$'),
+    monthly_cents       bigint NOT NULL CHECK (monthly_cents > 0),
+    currency            text NOT NULL CHECK (currency = 'EUR'),
+    reason              text NOT NULL DEFAULT '' CHECK (length(reason) <= 500),
+    outcome             text NOT NULL CHECK (outcome IN ('ALLOW', 'ASK', 'DENY')),
+    reasons             jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(reasons) = 'array'),
+    status              text NOT NULL CHECK (status IN ('PENDING', 'APPROVED', 'CREATED', 'RELEASED', 'DECLINED',
+                                                        'EXPIRED', 'CANCELLED', 'DENIED', 'FAILED')),
+    created_at          timestamptz NOT NULL DEFAULT now(),
+    expires_at          timestamptz,
+    decided_at          timestamptz,
+    approved_by_passkey bytea REFERENCES passkeys (credential_id),
+    failure             text CHECK (length(failure) <= 500),
+    FOREIGN KEY (owner_id, agent_id) REFERENCES agents (owner_id, id),
+    UNIQUE (agent_id, idempotency_key),
+    CONSTRAINT requests_denied CHECK ((status = 'DENIED') = (outcome = 'DENY')),
+    CONSTRAINT requests_expiry CHECK ((status = 'DENIED') = (expires_at IS NULL)),
+    CONSTRAINT requests_failure CHECK ((status = 'FAILED') = (failure IS NOT NULL))
+);
+CREATE INDEX requests_holding ON requests (owner_id) WHERE status IN ('PENDING', 'APPROVED', 'CREATED');
+CREATE INDEX requests_owner_created ON requests (owner_id, created_at);
+CREATE INDEX requests_agent_created ON requests (agent_id, created_at);
+
+CREATE TABLE approvals (
+    request_id         uuid PRIMARY KEY REFERENCES requests,
+    owner_id           uuid NOT NULL REFERENCES owners,
+    credential_id      bytea NOT NULL REFERENCES passkeys (credential_id),
+    size               text NOT NULL,
+    monthly_cents      bigint NOT NULL CHECK (monthly_cents > 0),
+    terms              bytea NOT NULL,
+    nonce              bytea NOT NULL CHECK (length(nonce) = 16),
+    challenge          bytea NOT NULL CHECK (length(challenge) = 32),
+    authenticator_data bytea NOT NULL,
+    client_data_json   bytea NOT NULL,
+    signature          bytea NOT NULL,
+    approved_at        timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE resources (
+    id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    request_id    uuid NOT NULL UNIQUE REFERENCES requests,
+    owner_id      uuid NOT NULL,
+    agent_id      uuid NOT NULL,
+    name          text NOT NULL,
+    kind          text NOT NULL,
+    size          text NOT NULL,
+    region        text NOT NULL,
+    azure_id      text NOT NULL CHECK (azure_id LIKE '/subscriptions/%'),
+    monthly_cents bigint NOT NULL CHECK (monthly_cents > 0),
+    hourly_micro  bigint NOT NULL CHECK (hourly_micro > 0),
+    status        text NOT NULL CHECK (status IN ('CREATING', 'RUNNING', 'RELEASED', 'FAILED')),
+    created_at    timestamptz NOT NULL DEFAULT now(),
+    running_at    timestamptz,
+    released_at   timestamptz,
+    lease_until   timestamptz NOT NULL,
+    reminded_at   timestamptz,
+    FOREIGN KEY (owner_id, agent_id) REFERENCES agents (owner_id, id),
+    CONSTRAINT resources_times CHECK ((status IN ('RUNNING', 'RELEASED')) = (running_at IS NOT NULL)
+        AND (status = 'RELEASED') = (released_at IS NOT NULL) AND released_at >= running_at)
+);
+CREATE UNIQUE INDEX resources_live_name ON resources (name) WHERE status IN ('CREATING', 'RUNNING');
+CREATE INDEX resources_owner ON resources (owner_id, created_at);
+CREATE INDEX resources_running ON resources (lease_until) WHERE status = 'RUNNING';
+
 CREATE TABLE prices (
     region        text NOT NULL,
     kind          text NOT NULL,
@@ -79,7 +151,7 @@ CREATE TABLE events (
     created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX events_owner_kind ON events (owner_id, kind);
-GRANT SELECT, INSERT, UPDATE ON owners, agents, prices TO allowance_app;
+GRANT SELECT, INSERT, UPDATE ON owners, agents, requests, resources, prices TO allowance_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON passkeys, sessions, challenges TO allowance_app;
-GRANT SELECT, INSERT ON events TO allowance_app;
+GRANT SELECT, INSERT ON approvals, events TO allowance_app;
 GRANT SELECT ON alembic_version TO allowance_app;

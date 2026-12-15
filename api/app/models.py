@@ -6,6 +6,7 @@ from sqlalchemy import (
     BigInteger,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Identity,
     Index,
     Integer,
@@ -17,6 +18,8 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+WAITING = ("PENDING", "APPROVED")
+LIVE = ("CREATING", "RUNNING")
 NOW = text("now()")
 UUID_DEFAULT = text("gen_random_uuid()")
 
@@ -99,6 +102,79 @@ class Agent(Base):
     paused_reason: Mapped[str | None]
     created_at: Mapped[datetime] = mapped_column(server_default=NOW)
     archived_at: Mapped[datetime | None]
+
+
+class Request(Base):
+    __tablename__ = "requests"
+    __table_args__ = (
+        ForeignKeyConstraint(["owner_id", "agent_id"], ["agents.owner_id", "agents.id"]),
+        UniqueConstraint("agent_id", "idempotency_key"),
+        Index("requests_holding", "owner_id", postgresql_where=text("status IN ('PENDING', 'APPROVED', 'CREATED')")),
+        Index("requests_owner_created", "owner_id", "created_at"),
+        Index("requests_agent_created", "agent_id", "created_at"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, server_default=UUID_DEFAULT)
+    owner_id: Mapped[UUID]
+    agent_id: Mapped[UUID]
+    idempotency_key: Mapped[str]
+    kind: Mapped[str]
+    size: Mapped[str]
+    region: Mapped[str]
+    name: Mapped[str]
+    monthly_cents: Mapped[int]
+    currency: Mapped[str]
+    reason: Mapped[str] = mapped_column(server_default="")
+    outcome: Mapped[str]
+    reasons: Mapped[list[dict[str, str]]] = mapped_column(server_default="[]")
+    status: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(server_default=NOW)
+    expires_at: Mapped[datetime | None]
+    decided_at: Mapped[datetime | None]
+    approved_by_passkey: Mapped[bytes | None] = mapped_column(ForeignKey("passkeys.credential_id"))
+    failure: Mapped[str | None]
+
+
+class Approval(Base):
+    __tablename__ = "approvals"
+    request_id: Mapped[UUID] = mapped_column(ForeignKey("requests.id"), primary_key=True)
+    owner_id: Mapped[UUID] = mapped_column(ForeignKey("owners.id"))
+    credential_id: Mapped[bytes] = mapped_column(ForeignKey("passkeys.credential_id"))
+    size: Mapped[str]
+    monthly_cents: Mapped[int]
+    terms: Mapped[bytes]
+    nonce: Mapped[bytes]
+    challenge: Mapped[bytes]
+    authenticator_data: Mapped[bytes]
+    client_data_json: Mapped[bytes]
+    signature: Mapped[bytes]
+    approved_at: Mapped[datetime] = mapped_column(server_default=NOW)
+
+
+class Resource(Base):
+    __tablename__ = "resources"
+    __table_args__ = (
+        ForeignKeyConstraint(["owner_id", "agent_id"], ["agents.owner_id", "agents.id"]),
+        Index("resources_live_name", "name", unique=True, postgresql_where=text("status IN ('CREATING', 'RUNNING')")),
+        Index("resources_owner", "owner_id", "created_at"),
+        Index("resources_running", "lease_until", postgresql_where=text("status = 'RUNNING'")),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, server_default=UUID_DEFAULT)
+    request_id: Mapped[UUID] = mapped_column(ForeignKey("requests.id"), unique=True)
+    owner_id: Mapped[UUID]
+    agent_id: Mapped[UUID]
+    name: Mapped[str]
+    kind: Mapped[str]
+    size: Mapped[str]
+    region: Mapped[str]
+    azure_id: Mapped[str]
+    monthly_cents: Mapped[int]
+    hourly_micro: Mapped[int]
+    status: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(server_default=NOW)
+    running_at: Mapped[datetime | None]
+    released_at: Mapped[datetime | None]
+    lease_until: Mapped[datetime]
+    reminded_at: Mapped[datetime | None]
 
 
 class PriceRow(Base):
