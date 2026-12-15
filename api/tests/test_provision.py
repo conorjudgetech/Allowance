@@ -135,5 +135,5 @@ def test_the_fake_keeps_what_it_made_in_memory_and_fails_when_told() -> None:
 
 def test_provisioner_azure_builds_the_azure_provisioner() -> None:
     settings = Settings(provisioner="azure", azure_subscription_id="sub-1", sql_server_name="sql-agents")
-    assert isinstance(create_app(settings).state.services.provisioner, AzureProvisioner)
-    assert isinstance(create_app(Settings()).state.services.provisioner, FakeProvisioner)
+    assert isinstance(create_app(settings, background_loop=False).state.services.provisioner, AzureProvisioner)
+    assert isinstance(create_app(Settings(), background_loop=False).state.services.provisioner, FakeProvisioner)

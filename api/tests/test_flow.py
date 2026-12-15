@@ -1,10 +1,12 @@
 from datetime import UTC, datetime, timedelta
 
+import anyio
 import pytest
 from allowance_rules import DUBLIN
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
+from app import loop
 from app.provision import FakeProvisioner
 from app.service import Services
 from tests.authenticator import SoftPasskey
@@ -239,6 +241,15 @@ def test_another_accounts_passkey_cannot_approve(client: TestClient) -> None:
     r = approve(client, asked["request_id"], key=mallory)
     assert (r.status_code, r.json()["code"]) == (403, "PASSKEY_REFUSED")
     assert client.get(f"/v1/requests/{asked['request_id']}").json()["status"] == "PENDING"
+
+
+def test_an_expired_ask_can_no_longer_be_approved(client: TestClient, owner: SoftPasskey, services: Services) -> None:
+    agent = claude(client)
+    asked = ask(client, agent, "database", "S0").json()
+    anyio.run(loop.tick, services, datetime.now(UTC) + timedelta(minutes=11))
+    assert client.get(f"/v1/requests/{asked['request_id']}").json()["status"] == "EXPIRED"
+    r = approve(client, asked["request_id"])
+    assert (r.status_code, r.json()["code"]) == (409, "EXPIRED")
 
 
 def test_a_price_check_stores_nothing(client: TestClient, owner: SoftPasskey, app_engine: Engine) -> None:

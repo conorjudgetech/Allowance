@@ -16,7 +16,7 @@ from sqlalchemy.exc import DataError, DBAPIError
 from sqlalchemy.orm import sessionmaker
 from starlette.exceptions import HTTPException
 
-from . import __version__
+from . import __version__, loop
 from .config import Settings
 from .db import make_engine
 from .errors import ERRORS, Refusal, refused_by_database
@@ -38,11 +38,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     async with anyio.create_task_group() as group:
         s.tasks.run_in(group)
         group.start_soon(s.hub.run)
+        if app.state.background_loop:
+            group.start_soon(loop.run, s)
         yield
         group.cancel_scope.cancel()
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, *, background_loop: bool = True) -> FastAPI:
     settings = settings or Settings.from_env()
     engine = make_engine(settings.sqlalchemy_url, settings.db_pool_size, settings.db_max_overflow)
     sessions = sessionmaker(engine, expire_on_commit=False)
@@ -60,7 +62,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         tasks=Tasks(),
     )
     app = FastAPI(title="Allowance API", version=__version__, responses=ERRORS, lifespan=lifespan)
-    app.state.services = services
+    app.state.services, app.state.background_loop = services, background_loop
     plain_logs()
     app.state.migration_head = ScriptDirectory.from_config(Config(ALEMBIC_INI)).get_current_head()
     app.add_middleware(

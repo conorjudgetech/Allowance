@@ -40,7 +40,10 @@ def phone(settings: Settings) -> Iterator[Phone]:
     vapid.generate_keys()
     private = b64(vapid.private_key.private_numbers().private_value.to_bytes(32, "big"))
     app = with_fakes(
-        create_app(replace(settings, vapid_private_key=private, public_api_url="https://api.allowance.example"))
+        create_app(
+            replace(settings, vapid_private_key=private, public_api_url="https://api.allowance.example"),
+            background_loop=False,
+        )
     )
     services: Services = app.state.services
     services.push.http = PushService()

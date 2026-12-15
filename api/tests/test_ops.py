@@ -24,7 +24,7 @@ def test_ready_when_the_database_answers_and_is_at_head(client: TestClient) -> N
 
 
 def test_not_ready_without_a_database() -> None:
-    app = create_app(Settings(database_url="postgresql+psycopg://nobody@127.0.0.1:9/none"))
+    app = create_app(Settings(database_url="postgresql+psycopg://nobody@127.0.0.1:9/none"), background_loop=False)
     with TestClient(app) as c:
         r = c.get("/readyz")
     assert (r.status_code, r.json()["code"]) == (503, "NOT_READY")
@@ -83,7 +83,7 @@ def test_logs_are_plain_and_short(app_engine: Engine, caplog: pytest.LogCaptureF
     saved = root.handlers[:], root.level
     root.handlers, root.level = [], logging.NOTSET
     try:
-        create_app(Settings(database_url="postgresql+psycopg://nobody@127.0.0.1:9/none"))
+        create_app(Settings(database_url="postgresql+psycopg://nobody@127.0.0.1:9/none"), background_loop=False)
         handlers, level = [type(h) for h in root.handlers], root.level
     finally:
         root.handlers, root.level = saved

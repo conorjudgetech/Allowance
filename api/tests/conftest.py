@@ -141,7 +141,7 @@ def with_fakes(app: FastAPI, azure: FakePriceList | None = None) -> FastAPI:
 
 @pytest.fixture(scope="session")
 def app(settings: Settings) -> FastAPI:
-    return with_fakes(create_app(settings))
+    return with_fakes(create_app(settings, background_loop=False))
 
 
 @pytest.fixture(scope="session")
@@ -224,7 +224,7 @@ class Live:
 @pytest.fixture(scope="session")
 def live(settings: Settings) -> Iterator[Live]:
     port = free_port()
-    app = with_fakes(create_app(settings))
+    app = with_fakes(create_app(settings, background_loop=False))
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
