@@ -1,9 +1,16 @@
 /// <reference types="vitest/config" />
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { msw } from 'msw/vite'
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), msw()],
+  build: {
+    target: 'es2022',
+    rolldownOptions: {
+      input: { index: 'index.html' },
+    },
+  },
   test: {
     environment: 'jsdom',
     setupFiles: ['tests/setup.ts'],

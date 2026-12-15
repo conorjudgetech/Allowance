@@ -1,4 +1,4 @@
-import { http, HttpResponse } from 'msw'
+import { http, HttpResponse, sse } from 'msw'
 import type { Rules } from '../api/types'
 import * as db from './db'
 
@@ -56,3 +56,9 @@ export const handlers = [
   route('get', '/v1/me', db.me),
   route('get', '/v1/owner', db.owner),
 ]
+
+export const liveHandler = () =>
+  sse('*/v1/events', ({ client, request }) => {
+    const off = db.subscribe((e) => client.send({ data: JSON.stringify(e) }))
+    request.signal.addEventListener('abort', off)
+  })

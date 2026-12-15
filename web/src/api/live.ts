@@ -1,6 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ApiError } from './client'
 
+export interface LiveEvent {
+  kind?: string
+  request_id?: string
+  status?: string
+  outcome?: string
+}
+
+const listeners = new Set<(e: LiveEvent) => void>()
+
 interface Entry {
   load: () => Promise<unknown>
   data?: unknown
@@ -64,6 +73,12 @@ function later(key: string) {
   e.since ??= now
   clearTimeout(e.timer)
   e.timer = setTimeout(() => loadNow(key), Math.max(0, Math.min(QUIET, e.since + MOST - now)))
+}
+
+export function refresh(e?: LiveEvent) {
+  if (!e?.kind) [...entries.keys()].forEach((k) => entries.get(k)!.shown.size && loadNow(k))
+  else [...entries.keys()].filter((k) => k !== 'me').forEach(later)
+  listeners.forEach((fn) => fn(e ?? {}))
 }
 
 export function useLive<T>(load: () => Promise<T>, key: string) {
