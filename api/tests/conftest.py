@@ -19,6 +19,7 @@ from sqlalchemy.engine import make_url
 
 from app.config import Settings
 from app.main import create_app
+from app.service import Services
 from tests.authenticator import ORIGIN, SoftPasskey
 
 ROOT = Path(__file__).parents[1]
@@ -138,6 +139,12 @@ def session_client(app: FastAPI) -> Iterator[TestClient]:
 def client(session_client: TestClient) -> TestClient:
     session_client.cookies.clear()
     return session_client
+
+
+@pytest.fixture
+def services(app: FastAPI) -> Services:
+    s: Services = app.state.services
+    return s
 
 
 def sign_up(client: TestClient, name: str = "Conor") -> SoftPasskey:
