@@ -1,0 +1,51 @@
+locals {
+  tags            = { project = "allowance", managed-by = "terraform" }
+  suffix          = random_string.suffix.result
+  kv_secret_names = ["vapid-private-key"]
+}
+
+data "azurerm_client_config" "current" {}
+
+resource "azurerm_resource_group" "prod" {
+  name     = "rg-allowance-prod"
+  location = var.location
+  tags     = local.tags
+}
+
+resource "random_string" "suffix" {
+  length  = 6
+  special = false
+  upper   = false
+}
+
+resource "azurerm_log_analytics_workspace" "logs" {
+  name                = "log-allowance"
+  resource_group_name = azurerm_resource_group.prod.name
+  location            = var.location
+  sku                 = "PerGB2018"
+  retention_in_days   = 30
+  daily_quota_gb      = 0.1
+  tags                = local.tags
+}
+
+resource "azurerm_key_vault" "kv" {
+  name                       = "kv-allowance-${local.suffix}"
+  resource_group_name        = azurerm_resource_group.prod.name
+  location                   = var.location
+  tenant_id                  = data.azurerm_client_config.current.tenant_id
+  sku_name                   = "standard"
+  rbac_authorization_enabled = true
+  purge_protection_enabled   = false
+  soft_delete_retention_days = 7
+  tags                       = local.tags
+}
+
+resource "azurerm_key_vault_secret" "placeholder" {
+  for_each     = toset(local.kv_secret_names)
+  name         = each.key
+  value        = "unset"
+  key_vault_id = azurerm_key_vault.kv.id
+  lifecycle {
+    ignore_changes = [value]
+  }
+}
