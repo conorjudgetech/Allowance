@@ -55,10 +55,65 @@ def approved_late(s: Scratch) -> None:
     s.approval(rid)
 
 
+def released_while_running(s: Scratch) -> None:
+    resource = s.running()
+    s.run(
+        "UPDATE requests SET status = 'RELEASED' WHERE id = (SELECT request_id FROM resources WHERE id = :r)",
+        r=resource,
+    )
+
+
+def running_too_late(s: Scratch) -> None:
+    rid = s.request()
+    resource = s.resource(rid)
+    s.run("UPDATE requests SET expires_at = now() - interval '1 second' WHERE id = :r", r=rid)
+    s.start(resource)
+
+
+def running_while_paused(s: Scratch) -> None:
+    resource = s.resource(s.request())
+    s.pause()
+    s.start(resource)
+
+
+def two_live_with_one_name(s: Scratch) -> None:
+    s.resource(s.request(name="agt-same-name"))
+    s.resource(s.request(name="agt-same-name"))
+
+
+def as_asked_when_a_smaller_one_was_approved(s: Scratch) -> None:
+    rid = s.pending(1380, size="S0")
+    s.approve(rid, "Basic", 450)
+    s.resource(rid, "S0", 1380)
+
+
+def allowed_then_the_ask_line_lowered(s: Scratch) -> None:
+    rid = s.request(900, "server", "B1")
+    s.run("UPDATE agents SET ask_above_cents = 500 WHERE id = :a", a=s.agent)
+    s.resource(rid)
+
+
 def expired_then_waiting_again(s: Scratch) -> None:
     rid = s.pending()
     s.run("UPDATE requests SET status = 'EXPIRED' WHERE id = :r", r=rid)
     s.run("UPDATE requests SET status = 'PENDING' WHERE id = :r", r=rid)
+
+
+def kept_when_not_running(s: Scratch) -> None:
+    resource = s.resource(s.request())
+    s.run("UPDATE resources SET lease_until = lease_until + interval '1 day' WHERE id = :r", r=resource)
+
+
+def kept_while_stopped(s: Scratch) -> None:
+    resource = s.running()
+    s.freeze()
+    s.run("UPDATE resources SET lease_until = now() + interval '8 days' WHERE id = :r", r=resource)
+
+
+def released_then_running_again(s: Scratch) -> None:
+    resource = s.running()
+    s.release(resource)
+    s.start(resource)
 
 
 def terms_of_another_request(s: Scratch) -> None:
@@ -123,6 +178,15 @@ ATTACKS: dict[str, tuple[Callable[[Scratch], object], str]] = {
         DB + "once denied, a request can never become approved",
     ),
     "expired_then_waiting_again": (expired_then_waiting_again, DB + "once expired, a request can never become pending"),
+    "created_from_waiting": (
+        lambda s: s.run("UPDATE requests SET status = 'CREATED' WHERE id = :r", r=s.pending()),
+        DB + "once pending, a request can never become created",
+    ),
+    "created_with_nothing_running": (
+        lambda s: s.run("UPDATE requests SET status = 'CREATED' WHERE id = :r", r=s.request()),
+        DB + "a request is created only when its resource runs",
+    ),
+    "released_while_running": (released_while_running, DB + "a request is released only when its resource is deleted"),
     "approved_without_a_signature": (
         lambda s: s.run("UPDATE requests SET status = 'APPROVED' WHERE id = :r", r=s.pending()),
         DB + "a request is approved only with the owner's signed approval",
@@ -174,6 +238,63 @@ ATTACKS: dict[str, tuple[Callable[[Scratch], object], str]] = {
         lambda s: s.approval(s.request()),
         DB + "only a request waiting for the owner can be approved",
     ),
+    "a_resource_for_a_waiting_request": (
+        lambda s: s.resource(s.pending()),
+        DB + "a resource is created only for an approved request, in time",
+    ),
+    "a_resource_for_a_refused_request": (
+        lambda s: s.resource(s.request(status="DENIED", outcome="DENY")),
+        DB + "a resource is created only for an approved request, in time",
+    ),
+    "bigger_than_approved": (lambda s: s.resource(s.request(), "S0", 1380), DB + "a resource must be exactly what was"),
+    "cheaper_than_approved": (lambda s: s.resource(s.request(), cents=1), DB + "a resource must be exactly what was"),
+    "under_another_name": (
+        lambda s: s.resource(s.request(), name="'agt-somewhere-else'"),
+        DB + "a resource must be exactly what was approved",
+    ),
+    "as_asked_when_a_smaller_one_was_approved": (
+        as_asked_when_a_smaller_one_was_approved,
+        DB + "a resource must be exactly what was approved",
+    ),
+    "created_while_stopped": (
+        lambda s: (rid := s.request(), s.freeze(), s.resource(rid))[2],
+        DB + "every agent is stopped",
+    ),
+    "allowed_then_the_ask_line_lowered": (
+        allowed_then_the_ask_line_lowered,
+        DB + "above the ask-first amount as it is now, and the owner has not approved it",
+    ),
+    "running_while_paused": (running_while_paused, DB + "this agent is paused"),
+    "running_too_late": (running_too_late, DB + "this request expired, or ended, before it was created"),
+    "two_live_with_one_name": (two_live_with_one_name, 'unique constraint "resources_live_name"'),
+    "born_running": (lambda s: s.resource(s.request(), status="'RUNNING'"), DB + "a resource starts as being created"),
+    "released_then_running_again": (
+        released_then_running_again,
+        DB + "once released, a resource can never become running",
+    ),
+    "released_before_it_ran": (
+        lambda s: s.release(s.resource(s.request())),
+        DB + "once creating, a resource can never become released",
+    ),
+    "repriced_after_the_fact": (
+        lambda s: s.run("UPDATE resources SET monthly_cents = 1 WHERE id = :r", r=s.running()),
+        DB + "what was created never changes",
+    ),
+    "kept_when_not_running": (kept_when_not_running, DB + "only a running resource can be kept"),
+    "kept_while_stopped": (kept_while_stopped, DB + "every agent is stopped"),
+    "a_look_alike_temporary_table": (
+        lambda s: s.run("CREATE TEMPORARY TABLE requests (id uuid)"),
+        "permission denied to create temporary tables",
+    ),
+    "switching_a_guard_off": (
+        lambda s: s.run("ALTER TABLE requests DISABLE TRIGGER trg_requests_guard"),
+        "must be owner of table requests",
+    ),
+    "rewriting_an_approval": (
+        lambda s: s.run("UPDATE approvals SET size = 'S2'"),
+        "permission denied for table approvals",
+    ),
+    "deleting_the_record": (lambda s: s.run("DELETE FROM events"), "permission denied for table events"),
 }
 
 
@@ -189,6 +310,19 @@ def test_an_old_snapshot_cannot_write(app_engine: Engine) -> None:
     snapshot = app_engine.connect().execution_options(isolation_level="REPEATABLE READ")
     with snapshot as c, c.begin(), pytest.raises(DBAPIError, match="READ COMMITTED only"):
         Scratch(c).request()
+
+
+@pytest.mark.parametrize("statement", ["UPDATE approvals SET size = 'S2'", "DELETE FROM events"])
+def test_append_only_holds_even_for_the_tables_owner(owner_engine: Engine, statement: str) -> None:
+    with owner_engine.connect() as c, c.begin():
+        s = Scratch(c)
+        s.approve(s.pending())
+        s.run("INSERT INTO events (owner_id, kind) VALUES (:o, 'test')", o=s.owner)
+        with pytest.raises(DBAPIError, match="rows are append-only"):
+            s.run(
+                statement + " WHERE " + ("request_id IS NOT NULL" if "approvals" in statement else "owner_id = :o"),
+                o=s.owner,
+            )
 
 
 def test_the_honest_paths_go_through(app_engine: Engine) -> None:
