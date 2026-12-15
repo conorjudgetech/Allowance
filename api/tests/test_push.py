@@ -12,12 +12,14 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi.testclient import TestClient
 from py_vapid import Vapid
+from sqlalchemy import Engine, text
 
 from app.config import Settings
 from app.main import create_app
 from app.service import Services
 from tests.authenticator import b64
 from tests.conftest import sign_up, with_fakes
+from tests.helpers import ask, claude, settle, unique
 
 
 class PushService:
@@ -68,6 +70,61 @@ def test_the_public_key_is_derived_from_the_private_one(phone: Phone) -> None:
 
 def test_no_key_means_push_is_off(client: TestClient) -> None:
     assert client.get("/v1/push/vapid-public-key").json() == {"key": None}
+
+
+def test_an_ask_buzzes_the_phone_and_what_is_allowed_does_not(phone: Phone) -> None:
+    client, service, _, services = phone
+    sign_up(client)
+    key, auth, subscription = subscribe(client)
+    agent = claude(client)
+    ask(client, agent, "database", "Basic")
+    settle(services)
+    assert service.sent == []
+    asked = ask(client, agent, "database", "S0", reason="Staging database for the API tests.").json()
+    settle(services)
+    [sent] = service.sent
+    url, _, headers = sent
+    assert url == subscription["endpoint"]
+    assert (headers["Urgency"], headers["TTL"], headers["Topic"]) == (
+        "high",
+        "600",
+        asked["request_id"].replace("-", ""),
+    )
+    assert headers["Authorization"].startswith("vapid t=")
+    assert read(sent, key, auth) == {
+        "title": "Approve a database for Claude Code?",
+        "body": "S0, €13.80 a month. Staging database for the API tests.",
+        "url": f"/approve/{asked['request_id']}",
+        "request_id": asked["request_id"],
+    }
+
+
+def test_a_loop_is_pushed(phone: Phone) -> None:
+    client, service, _, services = phone
+    sign_up(client)
+    key, auth, _ = subscribe(client)
+    agent = claude(client)
+    for i in (1, 2, 3):
+        ask(client, agent, "database", "Basic", name=unique(f"loop-{i}"))
+        settle(services)
+    [sent] = service.sent
+    assert read(sent, key, auth) == {
+        "title": "Claude Code is paused",
+        "body": "Claude Code asked for the same database 3 times in 1 minute. It looks stuck, so it's paused.",
+        "url": "/agents",
+    }
+
+
+def test_a_subscription_the_push_service_has_forgotten_is_deleted(phone: Phone, owner_engine: Engine) -> None:
+    client, service, _, services = phone
+    sign_up(client)
+    _, _, subscription = subscribe(client)
+    service.status = 410
+    ask(client, claude(client), "database", "S0")
+    settle(services)
+    with owner_engine.connect() as c:
+        gone = c.execute(text("SELECT count(*) FROM push_subscriptions WHERE id = :s"), {"s": subscription["id"]})
+        assert gone.scalar_one() == 0
 
 
 def test_only_a_browsers_push_service_and_only_from_its_own_browser(client: TestClient) -> None:

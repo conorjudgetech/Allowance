@@ -1,5 +1,7 @@
 import asyncio
 import logging
+import re
+from dataclasses import fields
 
 import allowance_rules
 import pytest
@@ -10,7 +12,7 @@ from sqlalchemy.exc import DBAPIError
 from app import main
 from app.config import Settings
 from app.main import create_app
-from tests.conftest import COMMIT
+from tests.conftest import COMMIT, ROOT
 
 
 def test_healthy(client: TestClient) -> None:
@@ -37,6 +39,24 @@ def test_version_names_the_commit_the_image_and_the_rules_library(client: TestCl
     }
 
 
+def test_env_example_lists_exactly_the_settings_the_code_reads() -> None:
+    listed = set(re.findall(r"^([A-Z][A-Z0-9_]*)=", (ROOT / ".env.example").read_text(), re.MULTILINE))
+    read = {f.name.upper() for f in fields(Settings)} | {"APP_DB_PASSWORD"}
+    assert listed == read
+
+
+def test_settings_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("WEB_ORIGIN", "https://app.example")
+    monkeypatch.setenv("RP_ID", "example")
+    monkeypatch.setenv("VAPID_PRIVATE_KEY", "unset")
+    monkeypatch.setenv("CREDIT_CENTS", "15000")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://app:pw@db.example:5432/allowance?sslmode=require")
+    settings = Settings.from_env()
+    assert (settings.vapid_private_key, settings.credit_cents, settings.provisioner) == ("", 15_000, "fake")
+    assert (settings.agent_resource_group, settings.agent_region) == ("rg-allowance-agents", "northeurope")
+    assert settings.sqlalchemy_url == "postgresql+psycopg://app:pw@db.example:5432/allowance?sslmode=require"
+
+
 def test_bad_settings_refuse_to_start(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in ("DATABASE_URL", "WEB_ORIGIN", "RP_ID", "DEVELOPMENT", "PROVISIONER"):
         monkeypatch.delenv(name, raising=False)
@@ -50,6 +70,12 @@ def test_bad_settings_refuse_to_start(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PROVISIONER", "azure")
     with pytest.raises(SystemExit, match="AZURE_SUBSCRIPTION_ID, SQL_SERVER_NAME"):
         Settings.from_env()
+
+
+def test_secrets_stay_out_of_the_settings_repr() -> None:
+    secrets = {"database_url": "postgresql://app:db-password@db/allowance", "vapid_private_key": "vapid-secret"}
+    shown = repr(Settings(**secrets))
+    assert not [name for name, value in secrets.items() if value in shown]
 
 
 def test_logs_are_plain_and_short(app_engine: Engine, caplog: pytest.LogCaptureFixture) -> None:

@@ -1,8 +1,8 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time, timedelta
 from typing import Any
 from uuid import uuid4
 
-from allowance_rules import AgentPolicy, Created, Freeze, Policy, Request, State, Submit, apply_event, decide
+from allowance_rules import DUBLIN, AgentPolicy, Created, Freeze, Policy, Request, State, Submit, apply_event, decide
 from fastapi.testclient import TestClient
 
 from app.service import Services
@@ -90,3 +90,9 @@ def library_refuses_creating_while_stopped() -> str:
     result = apply_event(policy, stopped, Created("r", "database", "Basic", "northeurope", 450), now)
     assert result.reason is not None
     return result.reason.message
+
+
+def next_morning(now: datetime) -> datetime:
+    local = now.astimezone(DUBLIN)
+    eight = datetime.combine(local.date(), time(8), tzinfo=DUBLIN)
+    return (eight if local < eight - timedelta(hours=1) else eight + timedelta(days=1)).astimezone(UTC)

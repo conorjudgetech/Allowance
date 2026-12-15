@@ -24,6 +24,7 @@ from allowance_rules import (
     Released,
     Resume,
     State,
+    euro,
     is_tighter,
     similar_asks,
 )
@@ -235,8 +236,13 @@ async def ask(s: Services, agent_id: UUID, body: AskIn) -> tuple[m.Request, bool
         return row, False
 
     row, repeat = await in_db(s, write)
-    if not repeat and row.status == "APPROVED":
-        s.tasks.start(create, s, row.id)
+    if not repeat:
+        if row.status == "APPROVED":
+            s.tasks.start(create, s, row.id)
+        elif row.status == "PENDING":
+            s.tasks.start(ask_owner, s, row.id)
+        if any(r["code"] == "LOOP" for r in row.reasons) and not any(r["code"] == "AGENT_PAUSED" for r in row.reasons):
+            s.tasks.start(say_stuck, s, row.agent_id)
     return row, repeat
 
 
@@ -274,6 +280,34 @@ async def price_check(s: Services, agent_id: UUID, body: PriceIn) -> PriceCheck:
         )
 
     return await in_db(s, look)
+
+
+async def ask_owner(s: Services, request_id: UUID) -> None:
+
+    def send() -> None:
+        with s.sessions() as db:
+            r = db.get_one(m.Request, request_id)
+            agent = db.get_one(m.Agent, r.agent_id)
+        message = {
+            "title": f"Approve a {WORD[r.kind]} for {agent.name}?",
+            "body": f"{r.size}, {euro(r.monthly_cents)} a month. {r.reason}".strip()[:200],
+            "url": f"/approve/{r.id}",
+            "request_id": str(r.id),
+        }
+        s.push.send(r.owner_id, message, urgent=True, ttl=int(TTL.total_seconds()))
+
+    await anyio.to_thread.run_sync(send)
+
+
+async def say_stuck(s: Services, agent_id: UUID) -> None:
+    def send() -> None:
+        with s.sessions() as db:
+            agent = db.get_one(m.Agent, agent_id)
+        if agent.paused_reason:
+            message = {"title": f"{agent.name} is paused", "body": agent.paused_reason, "url": "/agents"}
+            s.push.send(agent.owner_id, message, urgent=True)
+
+    await anyio.to_thread.run_sync(send)
 
 
 async def wait(s: Services, agent: m.Agent, request_id: UUID, seconds: float) -> m.Request:
