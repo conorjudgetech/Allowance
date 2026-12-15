@@ -1,7 +1,9 @@
 import hashlib
+import secrets
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
-from fastapi import Depends, Request, Security
+from fastapi import Depends, Request, Response, Security
 from fastapi.security import APIKeyCookie
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -12,11 +14,24 @@ from .models import Owner, SessionRow
 
 # See also: https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie#cookie_prefixes
 COOKIE = "__Host-session"
+SESSION_TTL = timedelta(days=14)
 session_cookie = APIKeyCookie(name=COOKIE, auto_error=False, description="Set by passkey sign-in.")
 
 
 def digest(token: str) -> bytes:
     return hashlib.sha256(token.encode()).digest()
+
+
+def new_token(prefix: str) -> str:
+    return prefix + secrets.token_urlsafe(32)
+
+
+def start_session(db: Session, response: Response, owner: Owner) -> None:
+    token = new_token("ses_")
+    db.add(SessionRow(id_hash=digest(token), owner_id=owner.id, expires_at=datetime.now(UTC) + SESSION_TTL))
+    response.set_cookie(
+        COOKIE, token, max_age=int(SESSION_TTL.total_seconds()), secure=True, httponly=True, samesite="strict", path="/"
+    )
 
 
 def owner_for_cookie(db: Session, cookie: str | None) -> Owner | None:
@@ -43,4 +58,13 @@ def optional_owner(request: Request, db: Db, cookie: str | None = Security(sessi
     return owner
 
 
+def current_owner(request: Request, db: Db, cookie: str | None = Security(session_cookie)) -> Owner:
+    owner = owner_for_cookie(db, cookie)
+    if owner is None:
+        raise Refusal(401, "SIGN_IN", "Sign in first.")
+    from_the_app(request)
+    return owner
+
+
 OptionalOwner = Annotated[Owner | None, Depends(optional_owner)]
+CurrentOwner = Annotated[Owner, Depends(current_owner)]

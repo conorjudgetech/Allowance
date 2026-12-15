@@ -18,6 +18,7 @@ from sqlalchemy.engine import make_url
 
 from app.config import Settings
 from app.main import create_app
+from tests.authenticator import ORIGIN, SoftPasskey
 
 ROOT = Path(__file__).parents[1]
 ROLES = ("allowance_owner", "allowance_app")
@@ -112,7 +113,12 @@ def owner_engine(database: dict[str, str]) -> Iterator[Engine]:
 @pytest.fixture(scope="session")
 def settings(database: dict[str, str]) -> Settings:
     return Settings(
-        database_url=database["app"], rp_id="localhost", git_commit=COMMIT, db_pool_size=10, db_max_overflow=60
+        database_url=database["app"],
+        web_origin=ORIGIN,
+        rp_id="localhost",
+        git_commit=COMMIT,
+        db_pool_size=10,
+        db_max_overflow=60,
     )
 
 
@@ -131,3 +137,17 @@ def session_client(app: FastAPI) -> Iterator[TestClient]:
 def client(session_client: TestClient) -> TestClient:
     session_client.cookies.clear()
     return session_client
+
+
+def sign_up(client: TestClient, name: str = "Conor") -> SoftPasskey:
+    options = client.post("/v1/auth/register/options", json={"display_name": name}).json()["public_key"]
+    key = SoftPasskey()
+    r = client.post("/v1/auth/register/verify", json={"credential": key.create(options)})
+    assert r.status_code == 201, r.text
+    client.passkey = key  # type: ignore[attr-defined]
+    return key
+
+
+@pytest.fixture
+def owner(client: TestClient) -> SoftPasskey:
+    return sign_up(client)

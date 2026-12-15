@@ -1,4 +1,6 @@
+from datetime import datetime
 from typing import Annotated, Any, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -22,6 +24,27 @@ class RegisterOptionsIn(In):
 
 class CeremonyOptions(BaseModel):
     public_key: WebAuthnJSON = Field(description="Pass to navigator.credentials.create() or .get().")
+
+
+class CredentialIn(In):
+    credential: WebAuthnJSON
+
+
+class RegisterIn(CredentialIn):
+    assertion: WebAuthnJSON | None = Field(None, description="Needed when signed in: adding a passkey (step-up).")
+
+
+class Passkey(BaseModel):
+    id: str
+    created_at: datetime
+    last_used_at: datetime | None
+
+
+class Me(BaseModel):
+    id: UUID
+    display_name: str
+    created_at: datetime
+    passkeys: list[Passkey]
 
 
 class Health(BaseModel):
