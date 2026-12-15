@@ -122,6 +122,29 @@ class Size(BaseModel):
     price_checked_at: datetime | None
 
 
+class Request(BaseModel):
+    id: UUID
+    agent_id: UUID
+    agent_name: str
+    kind: Kind
+    size: str
+    size_label: str
+    region: str
+    name: str
+    monthly_cents: int
+    reason: str = Field(description="The agent's own words: shown, never trusted.")
+    outcome: Outcome
+    status: Status
+    reasons: list[Reason] = Field(
+        description="The rules' answer; then APPROVED_SMALLER when the owner approved a smaller size, and "
+        "CREATE_FAILED with Azure's words when it could not be created."
+    )
+    created_at: datetime
+    expires_at: datetime | None
+    decided_at: datetime | None
+    resource_id: UUID | None
+
+
 class AskIn(In):
     kind: Kind
     size: str = Field(min_length=1, max_length=40, description="A size from the catalogue, such as B1 or S0.")

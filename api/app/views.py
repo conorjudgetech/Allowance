@@ -1,14 +1,15 @@
 from uuid import UUID
 
 from allowance_rules import DUBLIN, euro, per_day
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, select
 from sqlalchemy.orm import Session
 
 from . import catalogue, decisions
 from . import models as m
 from .catalogue import Item
+from .errors import not_found
 from .prices import Price
-from .schemas import Agent, AgentRequest, AgentResource, Owner, Reason, Rules, Size
+from .schemas import Agent, AgentRequest, AgentResource, Owner, Reason, Request, Rules, Size
 
 NEXT = {
     "PENDING": "Waiting for your owner. Call wait.",
@@ -78,6 +79,41 @@ def notes(r: m.Request, approved: tuple[str, int] | None) -> list[Reason]:
     return said
 
 
+def requests(db: Session, *where: ColumnElement[bool], limit: int = 100) -> list[Request]:
+    rows = db.execute(
+        select(m.Request, m.Agent.name, m.Resource.id, m.Approval.size, m.Approval.monthly_cents)
+        .join(m.Agent, m.Agent.id == m.Request.agent_id)
+        .outerjoin(m.Resource, m.Resource.request_id == m.Request.id)
+        .outerjoin(m.Approval, m.Approval.request_id == m.Request.id)
+        .where(*where)
+        .order_by(m.Request.created_at.desc(), m.Request.id)
+        .limit(limit)
+    ).tuples()
+    now = decisions.now_utc()
+    return [
+        Request(
+            id=r.id,
+            agent_id=r.agent_id,
+            agent_name=name,
+            kind=r.kind,
+            size=r.size,
+            size_label=catalogue.label(r.kind, r.size),
+            region=r.region,
+            name=r.name,
+            monthly_cents=r.monthly_cents,
+            reason=r.reason,
+            outcome=r.outcome,
+            status=decisions.status_of(r, now),
+            reasons=notes(r, (size, cents) if size is not None and cents is not None else None),
+            created_at=r.created_at,
+            expires_at=r.expires_at,
+            decided_at=r.decided_at,
+            resource_id=resource_id,
+        )
+        for r, name, resource_id, size, cents in rows
+    ]
+
+
 def agent_resource(r: m.Resource) -> AgentResource:
     return AgentResource(
         request_id=r.request_id,
@@ -123,3 +159,10 @@ def agent_request(db: Session, r: m.Request, repeat: bool = False) -> AgentReque
         resource=agent_resource(resource) if resource is not None else None,
         next=next_,
     )
+
+
+def one_request(db: Session, owner_id: UUID, request_id: UUID) -> Request:
+    found = requests(db, m.Request.id == request_id, m.Request.owner_id == owner_id, limit=1)
+    if not found:
+        raise not_found("request")
+    return found[0]
