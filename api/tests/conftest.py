@@ -5,6 +5,7 @@ import socket
 import subprocess
 import tempfile
 import threading
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,6 +14,7 @@ from typing import Any
 import anyio
 import psycopg
 import pytest
+import uvicorn
 from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI
@@ -206,3 +208,28 @@ def step_up(client: TestClient, key: SoftPasskey | None = None) -> dict[str, Any
 @pytest.fixture
 def owner(client: TestClient) -> SoftPasskey:
     return sign_up(client)
+
+
+@dataclass
+class Live:
+    url: str
+    app: FastAPI
+
+    @property
+    def services(self) -> Services:
+        s: Services = self.app.state.services
+        return s
+
+
+@pytest.fixture(scope="session")
+def live(settings: Settings) -> Iterator[Live]:
+    port = free_port()
+    app = with_fakes(create_app(settings))
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    while not server.started:
+        time.sleep(0.02)
+    yield Live(f"http://127.0.0.1:{port}", app)
+    server.should_exit = True
+    thread.join(5)
