@@ -1,9 +1,14 @@
-from allowance_rules import per_day
+from uuid import UUID
 
+from allowance_rules import per_day
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from . import catalogue
 from . import models as m
 from .catalogue import Item
 from .prices import Price
-from .schemas import Agent, Owner, Rules, Size
+from .schemas import Agent, AgentResource, Owner, Rules, Size
 
 
 def size(item: Item, price: Price) -> Size:
@@ -48,3 +53,23 @@ def agent(a: m.Agent) -> Agent:
         rules=rules,
         created_at=a.created_at,
     )
+
+
+def agent_resource(r: m.Resource) -> AgentResource:
+    return AgentResource(
+        request_id=r.request_id,
+        name=r.name,
+        kind=r.kind,
+        size=r.size,
+        size_label=catalogue.label(r.kind, r.size),
+        region=r.region,
+        monthly_cents=r.monthly_cents,
+        status=r.status,
+        azure_id=r.azure_id,
+        lease_until=r.lease_until,
+    )
+
+
+def agent_resources(db: Session, agent_id: UUID) -> list[AgentResource]:
+    live = select(m.Resource).where(m.Resource.agent_id == agent_id, m.Resource.status.in_(m.LIVE))
+    return [agent_resource(r) for r in db.scalars(live.order_by(m.Resource.created_at))]

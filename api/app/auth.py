@@ -4,18 +4,21 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import Depends, Request, Response, Security
-from fastapi.security import APIKeyCookie
+from fastapi.security import APIKeyCookie, HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .db import Db
 from .errors import Refusal
-from .models import Owner, SessionRow
+from .models import Agent, Owner, SessionRow
 
 # See also: https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie#cookie_prefixes
 COOKIE = "__Host-session"
 SESSION_TTL = timedelta(days=14)
 session_cookie = APIKeyCookie(name=COOKIE, auto_error=False, description="Set by passkey sign-in.")
+# See also: https://fastapi.tiangolo.com/reference/security/#fastapi.security.HTTPBearer
+bearer = HTTPBearer(auto_error=False, description="An agent's key, or a device's stop-only key.")
+CHALLENGE = {"WWW-Authenticate": 'Bearer realm="allowance"'}
 
 
 def digest(token: str) -> bytes:
@@ -70,5 +73,17 @@ def current_owner(request: Request, db: Db, cookie: str | None = Security(sessio
     return owner
 
 
+def agent_for_token(db: Session, token: str) -> Agent | None:
+    return db.scalars(select(Agent).where(Agent.token_hash == digest(token), Agent.archived_at.is_(None))).one_or_none()
+
+
+def current_agent(db: Db, creds: HTTPAuthorizationCredentials | None = Security(bearer)) -> Agent:
+    agent = agent_for_token(db, creds.credentials) if creds else None
+    if agent is None:
+        raise Refusal(401, "TOKEN", "Missing or invalid agent key.", headers=CHALLENGE)
+    return agent
+
+
 OptionalOwner = Annotated[Owner | None, Depends(optional_owner)]
 CurrentOwner = Annotated[Owner, Depends(current_owner)]
+CurrentAgent = Annotated[Agent, Depends(current_agent)]

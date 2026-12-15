@@ -8,6 +8,7 @@ Cents = Annotated[int, Field(ge=0, le=100_000, description="Whole euro cents, fr
 Name = Annotated[str, Field(min_length=1, max_length=40, pattern=r"\S")]
 WebAuthnJSON = Annotated[dict[str, Any], Field(description="A WebAuthn object as JSON (base64url for bytes).")]
 Kind = Literal["server", "database", "gpu"]
+ResourceStatus = Literal["CREATING", "RUNNING", "RELEASED", "FAILED"]
 PriceSource = Literal["azure", "approximate"]
 
 
@@ -97,6 +98,11 @@ class AgentUpdate(In):
     name: Name
 
 
+class AgentKey(BaseModel):
+    token: str = Field(description="The agent's key, shown once; stored only as a hash. The old key stops working.")
+    command: str = Field(description="Connects Claude Code to Allowance with this key.")
+
+
 class Size(BaseModel):
     kind: Kind
     size: str
@@ -107,6 +113,19 @@ class Size(BaseModel):
     hourly_micro: int = Field(description="Millionths of a euro an hour.")
     price_source: PriceSource = Field(description="approximate: Azure's price list could not be read.")
     price_checked_at: datetime | None
+
+
+class AgentResource(BaseModel):
+    request_id: UUID
+    name: str
+    kind: Kind
+    size: str
+    size_label: str
+    region: str
+    monthly_cents: int
+    status: ResourceStatus
+    azure_id: str
+    lease_until: datetime
 
 
 class Health(BaseModel):

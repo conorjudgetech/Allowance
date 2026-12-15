@@ -6,7 +6,7 @@ from .. import decisions, service, views
 from ..auth import CurrentOwner
 from ..db import Db
 from ..events import emit
-from ..schemas import Agent, AgentIn, AgentUpdate, Rules, RulesIn
+from ..schemas import Agent, AgentIn, AgentKey, AgentUpdate, Rules, RulesIn
 from ..service import Svc
 
 router = APIRouter(tags=["agents"])
@@ -38,6 +38,11 @@ def rename_agent(agent_id: UUID, body: AgentUpdate, db: Db, owner: CurrentOwner)
         emit(db, owner.id, "agent.updated", agent_id=agent.id, name=agent.name)
         db.commit()
     return views.agent(agent)
+
+
+@router.post("/v1/agents/{agent_id}/token", summary="Give an agent a new key")
+def new_key(agent_id: UUID, db: Db, s: Svc, owner: CurrentOwner) -> AgentKey:
+    return service.new_key(db, s.settings, owner.id, agent_id)
 
 
 @router.put("/v1/agents/{agent_id}/rules", tags=["rules"], summary="Replace an agent's rules")

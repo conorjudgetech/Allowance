@@ -19,7 +19,7 @@ from .config import Settings
 from .db import make_engine
 from .errors import ERRORS, Refusal, refused_by_database
 from .prices import AzurePrices, PriceList
-from .routers import agents, auth, misc, owner, resources
+from .routers import agent_api, agents, auth, misc, owner, resources
 from .schemas import Problem
 from .service import Services
 
@@ -47,7 +47,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    for module in (auth, owner, agents, resources, misc):
+    for module in (auth, owner, agents, resources, agent_api, misc):
         app.include_router(module.router)
     app.add_exception_handler(Refusal, _refusal)
     app.add_exception_handler(RequestValidationError, _invalid)

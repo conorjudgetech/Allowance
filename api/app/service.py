@@ -10,11 +10,12 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from . import decisions, passkeys
 from . import models as m
+from .auth import digest, new_token
 from .config import Settings
 from .errors import Refusal, not_found
 from .events import emit
 from .prices import PriceList
-from .schemas import AgentIn, OwnerUpdate, Rules, RulesIn
+from .schemas import AgentIn, AgentKey, OwnerUpdate, Rules, RulesIn
 
 
 @dataclass
@@ -99,3 +100,13 @@ def put_rules(db: Session, settings: Settings, owner: m.Owner, agent_id: UUID, b
     emit(db, owner.id, "rules.changed", agent_id=agent.id)
     db.commit()
     return agent
+
+
+def new_key(db: Session, settings: Settings, owner_id: UUID, agent_id: UUID) -> AgentKey:
+    agent, token = owned_agent(db, owner_id, agent_id), new_token("alw_")
+    agent.token_hash = digest(token)
+    emit(db, owner_id, "agent.token_rotated", agent_id=agent.id)
+    db.commit()
+    url = f"{settings.public_api_url}/mcp"
+    command = f'claude mcp add --transport http allowance {url} --header "Authorization: Bearer {token}"'
+    return AgentKey(token=token, command=command)

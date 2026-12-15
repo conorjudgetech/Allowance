@@ -19,3 +19,13 @@ def make_agent(client: TestClient, name: str = "Claude Code", **rules: Any) -> d
     r = client.post("/v1/agents", json=body)
     assert r.status_code == 201, r.text
     return dict(r.json())
+
+
+def bearer(client: TestClient, agent_id: str) -> dict[str, str]:
+    r = client.post(f"/v1/agents/{agent_id}/token")
+    assert r.status_code == 200, r.text
+    return {"Authorization": f"Bearer {r.json()['token']}"}
+
+
+def claude(client: TestClient, **rules: Any) -> dict[str, str]:
+    return bearer(client, make_agent(client, **rules)["id"])

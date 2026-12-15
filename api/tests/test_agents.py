@@ -24,6 +24,22 @@ def test_adding_an_agent_needs_face_id_and_gives_no_key_yet(client: TestClient, 
     assert client.get("/v1/agents").json() == [agent] and client.get(f"/v1/agents/{agent['id']}").json() == agent
 
 
+def test_a_key_comes_with_the_command_that_connects_claude_code(client: TestClient, owner: SoftPasskey) -> None:
+    agent = make_agent(client)
+    first = client.post(f"/v1/agents/{agent['id']}/token").json()
+    assert set(first) == {"token", "command"} and first["token"].startswith("alw_") and len(first["token"]) > 40
+    assert first["command"] == (
+        "claude mcp add --transport http allowance http://localhost:8000/mcp "
+        f'--header "Authorization: Bearer {first["token"]}"'
+    )
+    headers = {"Authorization": f"Bearer {first['token']}"}
+    assert client.get("/v1/agent/resources", headers=headers).json() == []
+    second = client.post(f"/v1/agents/{agent['id']}/token").json()
+    assert client.get("/v1/agent/resources", headers=headers).status_code == 401
+    assert client.get("/v1/agent/resources", headers={"Authorization": f"Bearer {second['token']}"}).status_code == 200
+    assert first["token"] not in client.get(f"/v1/agents/{agent['id']}").text
+
+
 def test_three_validation_layers(client: TestClient, owner: SoftPasskey) -> None:
     assertion = step_up(client)
     r = client.post(
