@@ -17,7 +17,7 @@ from . import __version__
 from .config import Settings
 from .db import make_engine
 from .errors import ERRORS, Refusal, refused_by_database
-from .routers import misc
+from .routers import auth, misc
 from .schemas import Problem
 from .service import Services
 
@@ -40,7 +40,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    for module in (misc,):
+    for module in (auth, misc):
         app.include_router(module.router)
     app.add_exception_handler(Refusal, _refusal)
     app.add_exception_handler(RequestValidationError, _invalid)

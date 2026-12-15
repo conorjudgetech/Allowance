@@ -111,7 +111,9 @@ def owner_engine(database: dict[str, str]) -> Iterator[Engine]:
 
 @pytest.fixture(scope="session")
 def settings(database: dict[str, str]) -> Settings:
-    return Settings(database_url=database["app"], git_commit=COMMIT, db_pool_size=10, db_max_overflow=60)
+    return Settings(
+        database_url=database["app"], rp_id="localhost", git_commit=COMMIT, db_pool_size=10, db_max_overflow=60
+    )
 
 
 @pytest.fixture(scope="session")

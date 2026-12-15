@@ -1,7 +1,7 @@
 import os
 from dataclasses import dataclass, field, fields
 
-REQUIRED = ("database_url", "web_origin")
+REQUIRED = ("database_url", "web_origin", "rp_id")
 
 
 def sqlalchemy_url(url: str) -> str:
@@ -13,6 +13,8 @@ def sqlalchemy_url(url: str) -> str:
 class Settings:
     database_url: str = field(default="postgresql+psycopg://allowance_app@localhost/allowance", repr=False)
     web_origin: str = "http://localhost:5173"
+    rp_id: str = "localhost"
+    public_api_url: str = "http://localhost:8000"
     db_pool_size: int = 3
     db_max_overflow: int = 2
     git_commit: str = "dev"
