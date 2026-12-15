@@ -1,5 +1,6 @@
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
+from functools import partial
 
 import anyio
 from sqlalchemy import Connection, Engine, func, select
@@ -8,10 +9,12 @@ from sqlalchemy.orm import Session
 from . import models as m
 from . import service
 from .decisions import now_utc
-from .service import Services, in_db
+from .provision import ProvisionError
+from .service import Services, in_db, let_go
 
 LOCK = 0x616C6F70
 EVERY = 30.0
+GRACE = timedelta(minutes=5)
 log = logging.getLogger("allowance")
 
 
@@ -30,6 +33,14 @@ async def tick(s: Services, now: datetime) -> bool:
         return False
     try:
         await in_db(s, lambda db: expire(db, now))
+        running = select(m.Resource.id).join(m.Owner, m.Owner.id == m.Resource.owner_id)
+        due = running.where(m.Resource.status == "RUNNING", m.Resource.lease_until <= now)
+        for rid in await in_db(s, lambda db: list(db.scalars(due))):
+            await let_go(s, rid, "expired")
+        stopped = running.where(m.Resource.status == "RUNNING", m.Owner.frozen_at.is_not(None))
+        for rid in await in_db(s, lambda db: list(db.scalars(stopped))):
+            await let_go(s, rid, "stopped")
+        await clean_up(s, now)
     finally:
         await anyio.to_thread.run_sync(drop_lock, held)
     return True
@@ -57,3 +68,19 @@ def expire(db: Session, now: datetime) -> None:
         service.lock_owner(db, owner_id)
         service.sweep(db, owner_id, now)
         db.commit()
+
+
+async def clean_up(s: Services, now: datetime) -> None:
+    stale = (
+        select(m.Resource)
+        .join(m.Request, m.Request.id == m.Resource.request_id)
+        .where(m.Resource.status == "CREATING", m.Request.expires_at <= now - GRACE)
+    )
+    why = "Creation timed out."
+    for r in await in_db(s, lambda db: list(db.scalars(stale))):
+        try:
+            await s.provisioner.delete(r.azure_id)
+        except ProvisionError as e:
+            log.warning("%s was not deleted yet: %s", r.name, e)
+            continue
+        await in_db(s, partial(service.failed, request_id=r.request_id, why=why))
