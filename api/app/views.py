@@ -1,14 +1,26 @@
 from uuid import UUID
 
-from allowance_rules import per_day
+from allowance_rules import DUBLIN, euro, per_day
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import catalogue
+from . import catalogue, decisions
 from . import models as m
 from .catalogue import Item
 from .prices import Price
-from .schemas import Agent, AgentResource, Owner, Rules, Size
+from .schemas import Agent, AgentRequest, AgentResource, Owner, Reason, Rules, Size
+
+NEXT = {
+    "PENDING": "Waiting for your owner. Call wait.",
+    "APPROVED": "Approved and being created. Call wait.",
+    "CREATED": "Running. Release it when you are done.",
+    "DENIED": "Refused. Do not ask again; tell your owner the reasons.",
+    "DECLINED": "Declined by your owner.",
+    "EXPIRED": "Expired. Nothing was created.",
+    "CANCELLED": "Cancelled. Nothing was created.",
+    "FAILED": "Azure could not create it. See the reasons.",
+    "RELEASED": "Deleted.",
+}
 
 
 def size(item: Item, price: Price) -> Size:
@@ -55,6 +67,17 @@ def agent(a: m.Agent) -> Agent:
     )
 
 
+def notes(r: m.Request, approved: tuple[str, int] | None) -> list[Reason]:
+    said = [Reason(code=x["code"], message=x["message"]) for x in r.reasons]
+    if approved is not None and approved[0] != r.size:
+        size, cents = approved
+        what = f"{catalogue.label(r.kind, size)} ({size}) at {euro(cents)} a month"
+        said.append(Reason(code="APPROVED_SMALLER", message=f"Approved as {what} instead of {r.size}."))
+    if r.failure:
+        said.append(Reason(code="CREATE_FAILED", message=r.failure))
+    return said
+
+
 def agent_resource(r: m.Resource) -> AgentResource:
     return AgentResource(
         request_id=r.request_id,
@@ -73,3 +96,30 @@ def agent_resource(r: m.Resource) -> AgentResource:
 def agent_resources(db: Session, agent_id: UUID) -> list[AgentResource]:
     live = select(m.Resource).where(m.Resource.agent_id == agent_id, m.Resource.status.in_(m.LIVE))
     return [agent_resource(r) for r in db.scalars(live.order_by(m.Resource.created_at))]
+
+
+def agent_request(db: Session, r: m.Request, repeat: bool = False) -> AgentRequest:
+    now = decisions.now_utc()
+    status = decisions.status_of(r, now)
+    resource = db.scalars(select(m.Resource).where(m.Resource.request_id == r.id)).one_or_none()
+    approval = db.get(m.Approval, r.id)
+    next_ = NEXT[status]
+    if status == "CREATED" and resource is not None:
+        expires = resource.lease_until.astimezone(DUBLIN)
+        next_ = (
+            f"{resource.name} is running. It expires {expires:%a %d %b %H:%M} Dublin time unless your owner keeps it."
+        )
+    return AgentRequest(
+        request_id=r.id,
+        kind=r.kind,
+        size=r.size,
+        name=r.name,
+        monthly_cents=r.monthly_cents,
+        outcome=r.outcome,
+        status=status,
+        reasons=notes(r, (approval.size, approval.monthly_cents) if approval else None),
+        repeat=repeat,
+        expires_at=r.expires_at,
+        resource=agent_resource(resource) if resource is not None else None,
+        next=next_,
+    )

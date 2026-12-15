@@ -1,21 +1,31 @@
+import re
+from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Annotated
 from uuid import UUID, uuid4
 
-from allowance_rules import Policy, is_tighter
+import anyio
+from allowance_rules import STATUS_FOR, TTL, Policy, is_tighter
+from allowance_rules import Request as Ask
 from fastapi import Depends
 from fastapi import Request as HttpRequest
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from . import decisions, passkeys
+from . import catalogue, decisions, passkeys
 from . import models as m
 from .auth import digest, new_token
+from .catalogue import Item
 from .config import Settings
+from .decisions import now_utc
 from .errors import Refusal, not_found
 from .events import emit
 from .prices import PriceList
-from .schemas import AgentIn, AgentKey, OwnerUpdate, Rules, RulesIn
+from .schemas import AgentIn, AgentKey, AskIn, OwnerUpdate, Rules, RulesIn
+
+FLOOD = 10
+NAME = re.compile(r"agt-[a-z0-9-]{1,36}")
 
 
 @dataclass
@@ -34,9 +44,46 @@ def get_services(request: HttpRequest) -> Services:
 Svc = Annotated[Services, Depends(get_services)]
 
 
+async def in_db[T](s: Services, work: Callable[[Session], T]) -> T:
+
+    def job() -> T:
+        with s.sessions() as db:
+            return work(db)
+
+    return await anyio.to_thread.run_sync(job)
+
+
 def lock_owner(db: Session, owner_id: UUID) -> m.Owner:
     query = select(m.Owner).where(m.Owner.id == owner_id).with_for_update().execution_options(populate_existing=True)
     return db.scalars(query).one()
+
+
+def sweep(db: Session, owner_id: UUID, now: datetime) -> None:
+    expired = db.scalars(
+        update(m.Request)
+        .where(m.Request.owner_id == owner_id, m.Request.status.in_(m.WAITING), m.Request.expires_at <= now)
+        .values(status="EXPIRED")
+        .returning(m.Request.id)
+    ).all()
+    for rid in expired:
+        emit(db, owner_id, "request.expired", rid, status="EXPIRED")
+
+
+def item_for(kind: str, size: str) -> Item:
+    item = catalogue.find(kind, size)
+    if item is None:
+        raise Refusal(422, "UNKNOWN_SIZE", f"Unknown {kind} size {size}. Sizes: {catalogue.sizes(kind)}.")
+    return item
+
+
+def resource_name(name: str) -> str:
+    name = name.strip().lower()
+    full = name if name.startswith("agt-") else f"agt-{name}"
+    if not NAME.fullmatch(full):
+        raise Refusal(
+            422, "INVALID_NAME", f"Invalid name {name!r}: use up to 36 lowercase letters, digits and hyphens."
+        )
+    return full
 
 
 def owned_agent(db: Session, owner_id: UUID, agent_id: UUID) -> m.Agent:
@@ -44,6 +91,81 @@ def owned_agent(db: Session, owner_id: UUID, agent_id: UUID) -> m.Agent:
     if agent is None or agent.owner_id != owner_id or agent.archived_at is not None:
         raise not_found("agent")
     return agent
+
+
+# See also: https://docs.stripe.com/api/idempotent_requests
+def earlier(db: Session, agent_id: UUID, key: str) -> m.Request | None:
+    return db.scalars(select(m.Request).where(m.Request.agent_id == agent_id, m.Request.idempotency_key == key)).first()
+
+
+async def ask(s: Services, agent_id: UUID, body: AskIn) -> tuple[m.Request, bool]:
+    first = await in_db(s, lambda db: earlier(db, agent_id, body.idempotency_key))
+    if first is not None:
+        return first, True
+    item, name = item_for(body.kind, body.size), resource_name(body.name)
+    price = await s.prices.price(item)
+
+    def write(db: Session) -> tuple[m.Request, bool]:
+        now = now_utc()
+        agent = db.get_one(m.Agent, agent_id)
+        hour = select(func.count()).where(
+            m.Request.agent_id == agent.id, m.Request.created_at > now - timedelta(hours=1)
+        )
+        if (db.scalar(hour) or 0) >= agent.max_per_hour + FLOOD:
+            raise Refusal(429, "RATE_LIMIT", "Too many requests this hour.")
+        owner = lock_owner(db, agent.owner_id)
+        if (first := earlier(db, agent.id, body.idempotency_key)) is not None:
+            return first, True
+        sweep(db, owner.id, now)
+        request = Ask(
+            str(agent.id),
+            item.kind,
+            item.size,
+            s.settings.agent_region,
+            name,
+            price.monthly_cents,
+            body.idempotency_key,
+            reason=body.reason,
+        )
+        decision, _ = decisions.answer(db, owner, request, now)
+        status = STATUS_FOR[decision.outcome].value
+        row = m.Request(
+            owner_id=owner.id,
+            agent_id=agent.id,
+            idempotency_key=body.idempotency_key,
+            kind=item.kind,
+            size=item.size,
+            region=request.region,
+            name=name,
+            monthly_cents=price.monthly_cents,
+            currency="EUR",
+            reason=body.reason,
+            outcome=decision.outcome.value,
+            reasons=decisions.reasons(decision),
+            status=status,
+            created_at=now,
+            expires_at=None if status == "DENIED" else now + TTL,
+            decided_at=None if status == "PENDING" else now,
+        )
+        db.add(row)
+        db.flush()
+        emit(
+            db,
+            owner.id,
+            "request.created",
+            row.id,
+            agent_id=agent.id,
+            outcome=row.outcome,
+            status=status,
+            kind=row.kind,
+            size=row.size,
+            monthly_cents=row.monthly_cents,
+        )
+        db.commit()
+        return row, False
+
+    row, repeat = await in_db(s, write)
+    return row, repeat
 
 
 def update_owner(db: Session, settings: Settings, owner: m.Owner, body: OwnerUpdate) -> m.Owner:

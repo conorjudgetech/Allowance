@@ -1,14 +1,29 @@
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
+from types import MappingProxyType
 from typing import Protocol
 from uuid import UUID
 
-from allowance_rules import AgentPolicy, Policy
-from sqlalchemy import select
+from allowance_rules import (
+    WAITING,
+    AgentPolicy,
+    Decision,
+    Outcome,
+    Policy,
+    Reason,
+    Record,
+    Request,
+    State,
+    Status,
+    decide,
+)
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from . import models as m
+
+LOOK_BACK = timedelta(hours=1)
 
 
 class Rules(Protocol):
@@ -53,3 +68,52 @@ def policy_for(db: Session, owner: m.Owner, change: AgentPolicy | None = None, c
 
 def mistakes(policy: Policy) -> list[str]:
     return Policy(policy.monthly_cap_cents, tuple(replace(a, agent_id=a.name) for a in policy.agents)).validate()
+
+
+def state_for(db: Session, owner: m.Owner, now: datetime, ids: Iterable[UUID] = ()) -> State:
+    which = or_(
+        m.Request.status.in_(("PENDING", "APPROVED", "CREATED")),
+        m.Request.created_at > now - LOOK_BACK,
+        m.Request.id.in_(list(ids)),
+    )
+    rows = db.execute(
+        select(m.Request, m.Approval.size, m.Approval.monthly_cents)
+        .outerjoin(m.Approval, m.Approval.request_id == m.Request.id)
+        .where(m.Request.owner_id == owner.id, which)
+        .execution_options(populate_existing=True)
+    ).tuples()
+    records = {str(r.id): record(r, size, cents) for r, size, cents in rows}
+    paused = db.scalars(select(m.Agent.id).where(m.Agent.owner_id == owner.id, m.Agent.paused_at.is_not(None)))
+    return State(frozen=owner.frozen, paused=frozenset(map(str, paused)), records=MappingProxyType(records))
+
+
+def record(r: m.Request, approved_size: str | None, approved_cents: int | None) -> Record:
+    outcome, status = Outcome(r.outcome), Status(r.status)
+    request = Request(
+        str(r.agent_id), r.kind, r.size, r.region, r.name, r.monthly_cents, r.idempotency_key, r.currency, r.reason
+    )
+    approved = None
+    if approved_size is not None and approved_cents is not None and approved_size != r.size:
+        approved = replace(request, size=approved_size, monthly_cents=approved_cents)
+    hold = 0 if outcome is Outcome.DENY else (approved or request).monthly_cents
+    decision = Decision(outcome, tuple(Reason(x["code"], x["message"]) for x in r.reasons), hold)
+    expires = r.expires_at if status in WAITING else None
+    return Record(str(r.id), request, decision, status, r.created_at, expires, approved=approved)
+
+
+def answer(db: Session, owner: m.Owner, request: Request, now: datetime) -> tuple[Decision, State]:
+    state = state_for(db, owner, now)
+    return decide(policy_for(db, owner), state, request, now), state
+
+
+def now_utc() -> datetime:
+    return datetime.now(UTC)
+
+
+def status_of(r: m.Request, now: datetime) -> str:
+    late = r.status in WAITING and r.expires_at is not None and r.expires_at <= now
+    return "EXPIRED" if late else r.status
+
+
+def reasons(decision: Decision) -> list[dict[str, str]]:
+    return [{"code": r.code, "message": r.message} for r in decision.reasons]

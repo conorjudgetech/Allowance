@@ -8,7 +8,9 @@ Cents = Annotated[int, Field(ge=0, le=100_000, description="Whole euro cents, fr
 Name = Annotated[str, Field(min_length=1, max_length=40, pattern=r"\S")]
 WebAuthnJSON = Annotated[dict[str, Any], Field(description="A WebAuthn object as JSON (base64url for bytes).")]
 Kind = Literal["server", "database", "gpu"]
+Status = Literal["PENDING", "APPROVED", "CREATED", "RELEASED", "DECLINED", "EXPIRED", "CANCELLED", "DENIED", "FAILED"]
 ResourceStatus = Literal["CREATING", "RUNNING", "RELEASED", "FAILED"]
+Outcome = Literal["ALLOW", "ASK", "DENY"]
 PriceSource = Literal["azure", "approximate"]
 
 
@@ -20,6 +22,11 @@ class Problem(BaseModel):
     code: str = Field(examples=["REFUSED_BY_DATABASE"])
     message: str
     errors: list[str] = Field(default=[], description="All errors, when there is more than one.")
+
+
+class Reason(BaseModel):
+    code: str = Field(examples=["ASK_ABOVE"])
+    message: str
 
 
 class RegisterOptionsIn(In):
@@ -115,6 +122,14 @@ class Size(BaseModel):
     price_checked_at: datetime | None
 
 
+class AskIn(In):
+    kind: Kind
+    size: str = Field(min_length=1, max_length=40, description="A size from the catalogue, such as B1 or S0.")
+    name: str = Field(min_length=1, max_length=40, description="Lowercase letters, digits and hyphens; agt- is added.")
+    reason: str = Field("", max_length=500, description="Why, in one sentence, for the owner.")
+    idempotency_key: str = Field(min_length=1, max_length=200, description="The same key gets the first answer.")
+
+
 class AgentResource(BaseModel):
     request_id: UUID
     name: str
@@ -126,6 +141,21 @@ class AgentResource(BaseModel):
     status: ResourceStatus
     azure_id: str
     lease_until: datetime
+
+
+class AgentRequest(BaseModel):
+    request_id: UUID
+    kind: Kind
+    size: str
+    name: str
+    monthly_cents: int
+    outcome: Outcome
+    status: Status
+    reasons: list[Reason]
+    repeat: bool = Field(description="True when this repeats an earlier request with the same key.")
+    expires_at: datetime | None
+    resource: AgentResource | None = Field(description="What was created; a smaller size if the owner chose one.")
+    next: str = Field(description="What to do now.")
 
 
 class Health(BaseModel):

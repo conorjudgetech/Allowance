@@ -6,11 +6,14 @@ from uuid import uuid4
 import anyio
 import httpx
 import pytest
+from fastapi.testclient import TestClient
 
 from app import catalogue
 from app.prices import AzurePrices, Price, PriceList, StaticPrices
 from app.service import Services
+from tests.authenticator import SoftPasskey
 from tests.azure_prices import NCAS, PAGES, FakePriceList, meter
+from tests.helpers import ask, claude
 
 T0 = datetime(2026, 12, 14, 9, 0, tzinfo=UTC)
 
@@ -145,6 +148,18 @@ def test_the_static_table_prices_every_size() -> None:
         "NC24ads_A100_v4": 247_000,
     }
     assert static.price(item("B1")).hourly_micro == 17_000
+
+
+def test_an_ask_uses_the_approximate_price_when_azure_cannot_be_read(
+    client: TestClient, owner: SoftPasskey, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    azure = FakePriceList()
+    azure.down = True
+    monkeypatch.setattr(services, "prices", prices(services, azure))
+    sizes = client.get("/v1/catalogue").json()
+    assert {s["price_source"] for s in sizes} == {"approximate"} and {s["price_checked_at"] for s in sizes} == {None}
+    asked = ask(client, claude(client), "database", "S0").json()
+    assert (asked["monthly_cents"], asked["outcome"]) == (1380, "ASK")
 
 
 def test_prices_are_whole_cents_from_exact_decimals() -> None:

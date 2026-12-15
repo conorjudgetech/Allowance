@@ -3,7 +3,7 @@ from fastapi.testclient import TestClient
 
 from tests.authenticator import SoftPasskey
 from tests.conftest import step_up
-from tests.helpers import RULES, make_agent
+from tests.helpers import RULES, ask, bearer, make_agent
 
 
 def test_adding_an_agent_needs_face_id_and_gives_no_key_yet(client: TestClient, owner: SoftPasskey) -> None:
@@ -97,3 +97,11 @@ def test_lowering_the_cap_is_free_and_raising_it_needs_face_id(client: TestClien
     assert r.json()["monthly_cap_cents"] == 9000
     assert client.patch("/v1/owner", json={"credit_cents": 5000}).json()["credit_cents"] == 5000
     assert client.patch("/v1/owner", json={"monthly_cap_cents": 100_001}).status_code == 422
+
+
+def test_the_cap_holds_across_agents(client: TestClient, owner: SoftPasskey) -> None:
+    client.patch("/v1/owner", json={"monthly_cap_cents": 1000})
+    claude, codex = bearer(client, make_agent(client)["id"]), bearer(client, make_agent(client, "Codex")["id"])
+    assert ask(client, claude, "database", "Basic").json()["outcome"] == "ALLOW"
+    refused = ask(client, codex, "database", "S0").json()
+    assert refused["outcome"] == "DENY" and [r["code"] for r in refused["reasons"]] == ["OVER_OWNER_CAP"]

@@ -1,4 +1,5 @@
 from typing import Any
+from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
@@ -29,3 +30,20 @@ def bearer(client: TestClient, agent_id: str) -> dict[str, str]:
 
 def claude(client: TestClient, **rules: Any) -> dict[str, str]:
     return bearer(client, make_agent(client, **rules)["id"])
+
+
+def unique(name: str) -> str:
+    return f"{name}-{uuid4().hex[:6]}"
+
+
+def ask(
+    client: TestClient,
+    agent: dict[str, str],
+    kind: str = "database",
+    size: str = "Basic",
+    name: str | None = None,
+    key: str | None = None,
+    reason: str = "For the integration tests.",
+) -> Any:
+    body = {"kind": kind, "size": size, "name": name or f"{kind}-{uuid4().hex[:8]}", "reason": reason}
+    return client.post("/v1/agent/requests", json={**body, "idempotency_key": key or uuid4().hex}, headers=agent)
