@@ -151,6 +151,14 @@ CREATE TABLE events (
     created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX events_owner_kind ON events (owner_id, kind);
+
+CREATE FUNCTION events_notify() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+    PERFORM pg_notify('allowance', json_build_object('id', NEW.id, 'owner_id', NEW.owner_id, 'kind', NEW.kind,
+                                                     'request_id', NEW.request_id, 'payload', NEW.payload)::text);
+    RETURN NULL;
+END $$;
+CREATE TRIGGER trg_events_notify AFTER INSERT ON events FOR EACH ROW EXECUTE FUNCTION events_notify();
 GRANT SELECT, INSERT, UPDATE ON owners, agents, requests, resources, prices TO allowance_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON passkeys, sessions, challenges TO allowance_app;
 GRANT SELECT, INSERT ON approvals, events TO allowance_app;

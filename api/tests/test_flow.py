@@ -2,7 +2,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
 from tests.authenticator import SoftPasskey
-from tests.helpers import ask, claude
+from tests.helpers import ask, bearer, claude, make_agent
 
 
 def test_the_same_key_gets_the_first_answer(client: TestClient, owner: SoftPasskey) -> None:
@@ -26,6 +26,13 @@ def test_an_agent_never_sends_a_price_and_names_what_exists(client: TestClient, 
     r = ask(client, agent, "database", "Basic", name="Not_A_Name!")
     assert (r.status_code, r.json()["code"]) == (422, "INVALID_NAME")
     assert client.get("/v1/requests").json() == []
+
+
+def test_one_agent_cannot_see_another_agents_requests(client: TestClient, owner: SoftPasskey) -> None:
+    claude_key, codex_key = claude(client), bearer(client, make_agent(client, "Codex")["id"])
+    asked = ask(client, claude_key, "database", "S0").json()
+    assert client.get(f"/v1/agent/requests/{asked['request_id']}", headers=codex_key).status_code == 404
+    assert client.get("/v1/agent/requests/not-a-uuid", headers=codex_key).status_code == 422
 
 
 def test_the_record_lists_newest_first_and_filters(client: TestClient, owner: SoftPasskey, app_engine: Engine) -> None:

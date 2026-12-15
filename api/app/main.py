@@ -1,8 +1,10 @@
 import logging
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
+import anyio
 import httpx
 from alembic.config import Config
 from alembic.script import ScriptDirectory
@@ -18,12 +20,22 @@ from . import __version__
 from .config import Settings
 from .db import make_engine
 from .errors import ERRORS, Refusal, refused_by_database
+from .events import Hub
 from .prices import AzurePrices, PriceList
 from .routers import agent_api, agents, auth, misc, owner, requests, resources
 from .schemas import Problem
 from .service import Services
 
 ALEMBIC_INI = str(Path(__file__).parents[1] / "alembic.ini")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    s: Services = app.state.services
+    async with anyio.create_task_group() as group:
+        group.start_soon(s.hub.run)
+        yield
+        group.cancel_scope.cancel()
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -34,9 +46,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         settings=settings,
         engine=engine,
         sessions=sessions,
+        hub=Hub(settings.sqlalchemy_url),
         prices=PriceList(sessions, AzurePrices(httpx.AsyncClient(timeout=10), settings.agent_region)),
     )
-    app = FastAPI(title="Allowance API", version=__version__, responses=ERRORS)
+    app = FastAPI(title="Allowance API", version=__version__, responses=ERRORS, lifespan=lifespan)
     app.state.services = services
     plain_logs()
     app.state.migration_head = ScriptDirectory.from_config(Config(ALEMBIC_INI)).get_current_head()

@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Response
+from uuid import UUID
+
+from fastapi import APIRouter, Query, Response
 
 from .. import service, views
 from ..auth import CurrentAgent
@@ -15,6 +17,17 @@ async def ask(body: AskIn, response: Response, s: Svc, agent: CurrentAgent) -> A
     if repeat:
         response.status_code = 200
     return await in_db(s, lambda db: views.agent_request(db, row, repeat))
+
+
+@router.get("/v1/agent/requests/{request_id}", summary="Get a request")
+async def get_request(
+    request_id: UUID,
+    s: Svc,
+    agent: CurrentAgent,
+    wait: float = Query(0, ge=0, le=service.WAIT, description="Seconds to wait until it is decided and created."),
+) -> AgentRequest:
+    row = await service.wait(s, agent, request_id, wait)
+    return await in_db(s, lambda db: views.agent_request(db, row))
 
 
 @router.get("/v1/agent/resources", summary="List the agent's resources")

@@ -1,3 +1,5 @@
+import asyncio
+import contextlib
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -20,11 +22,12 @@ from .catalogue import Item
 from .config import Settings
 from .decisions import now_utc
 from .errors import Refusal, not_found
-from .events import emit
+from .events import Hub, emit
 from .prices import PriceList
 from .schemas import AgentIn, AgentKey, AskIn, OwnerUpdate, Rules, RulesIn
 
 FLOOD = 10
+WAIT = 25.0
 NAME = re.compile(r"agt-[a-z0-9-]{1,36}")
 
 
@@ -33,6 +36,7 @@ class Services:
     settings: Settings
     engine: Engine
     sessions: sessionmaker[Session]
+    hub: Hub
     prices: PriceList
 
 
@@ -84,6 +88,13 @@ def resource_name(name: str) -> str:
             422, "INVALID_NAME", f"Invalid name {name!r}: use up to 36 lowercase letters, digits and hyphens."
         )
     return full
+
+
+def agents_request(db: Session, agent_id: UUID, request_id: UUID) -> m.Request:
+    r = db.get(m.Request, request_id, populate_existing=True)
+    if r is None or r.agent_id != agent_id:
+        raise not_found("request")
+    return r
 
 
 def owned_agent(db: Session, owner_id: UUID, agent_id: UUID) -> m.Agent:
@@ -166,6 +177,20 @@ async def ask(s: Services, agent_id: UUID, body: AskIn) -> tuple[m.Request, bool
 
     row, repeat = await in_db(s, write)
     return row, repeat
+
+
+async def wait(s: Services, agent: m.Agent, request_id: UUID, seconds: float) -> m.Request:
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + seconds
+    with s.hub.subscribe(agent.owner_id) as events:
+        while True:
+            r = await in_db(s, lambda db: agents_request(db, agent.id, request_id))
+            left = deadline - loop.time()
+            if decisions.status_of(r, now_utc()) not in m.WAITING or left <= 0:
+                return r
+            until_expiry = (r.expires_at - now_utc()).total_seconds() if r.expires_at else left
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(events.get(), max(0.05, min(left, until_expiry + 0.05)))
 
 
 def update_owner(db: Session, settings: Settings, owner: m.Owner, body: OwnerUpdate) -> m.Owner:

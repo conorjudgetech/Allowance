@@ -47,3 +47,7 @@ def ask(
 ) -> Any:
     body = {"kind": kind, "size": size, "name": name or f"{kind}-{uuid4().hex[:8]}", "reason": reason}
     return client.post("/v1/agent/requests", json={**body, "idempotency_key": key or uuid4().hex}, headers=agent)
+
+
+def mine(client: TestClient, agent: dict[str, str], request_id: str) -> dict[str, Any]:
+    return dict(client.get(f"/v1/agent/requests/{request_id}", headers=agent).json())
