@@ -17,6 +17,7 @@ from allowance_rules import (
     State,
     Status,
     decide,
+    room,
 )
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
@@ -104,6 +105,13 @@ def record(r: m.Request, approved_size: str | None, approved_cents: int | None) 
 def answer(db: Session, owner: m.Owner, request: Request, now: datetime) -> tuple[Decision, State]:
     state = state_for(db, owner, now)
     return decide(policy_for(db, owner), state, request, now), state
+
+
+def room_left(db: Session, owner: m.Owner, agent_id: UUID, now: datetime, leave_out: UUID | None = None) -> int:
+    state = state_for(db, owner, now)
+    if leave_out is not None:
+        state = replace(state, records={k: v for k, v in state.records.items() if k != str(leave_out)})
+    return room(policy_for(db, owner), state, str(agent_id), now)
 
 
 def now_utc() -> datetime:

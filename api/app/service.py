@@ -1,6 +1,7 @@
 import asyncio
 import contextlib
 import re
+import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -15,7 +16,7 @@ from fastapi import Request as HttpRequest
 from sqlalchemy import Engine, func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from . import catalogue, decisions, passkeys
+from . import catalogue, decisions, passkeys, views
 from . import models as m
 from .auth import digest, new_token
 from .catalogue import Item
@@ -24,7 +25,7 @@ from .decisions import now_utc
 from .errors import Refusal, not_found
 from .events import Hub, emit
 from .prices import PriceList
-from .schemas import AgentIn, AgentKey, AskIn, OwnerUpdate, Rules, RulesIn
+from .schemas import AgentIn, AgentKey, AskIn, OwnerUpdate, PriceCheck, PriceIn, Reason, Rules, RulesIn
 
 FLOOD = 10
 WAIT = 25.0
@@ -177,6 +178,27 @@ async def ask(s: Services, agent_id: UUID, body: AskIn) -> tuple[m.Request, bool
 
     row, repeat = await in_db(s, write)
     return row, repeat
+
+
+async def price_check(s: Services, agent_id: UUID, body: PriceIn) -> PriceCheck:
+    item = item_for(body.kind, body.size)
+    price = await s.prices.price(item)
+
+    def look(db: Session) -> PriceCheck:
+        now = now_utc()
+        agent = db.get_one(m.Agent, agent_id)
+        owner = db.get_one(m.Owner, agent.owner_id)
+        key = f"price-check-{secrets.token_hex(8)}"
+        asked = Ask(str(agent.id), item.kind, item.size, s.settings.agent_region, "agt-price", price.monthly_cents, key)
+        decision, _ = decisions.answer(db, owner, asked, now)
+        return PriceCheck(
+            **views.size(item, price).model_dump(),
+            outcome=decision.outcome.value,
+            reasons=[Reason(code=r.code, message=r.message) for r in decision.reasons],
+            room_left_cents=decisions.room_left(db, owner, agent.id, now),
+        )
+
+    return await in_db(s, look)
 
 
 async def wait(s: Services, agent: m.Agent, request_id: UUID, seconds: float) -> m.Request:

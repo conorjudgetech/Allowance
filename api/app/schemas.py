@@ -153,6 +153,17 @@ class AskIn(In):
     idempotency_key: str = Field(min_length=1, max_length=200, description="The same key gets the first answer.")
 
 
+class PriceIn(In):
+    kind: Kind
+    size: str = Field(min_length=1, max_length=40)
+
+
+class PriceCheck(Size):
+    outcome: Outcome = Field(description="What would happen if the agent asked now. Nothing is stored.")
+    reasons: list[Reason]
+    room_left_cents: int
+
+
 class AgentResource(BaseModel):
     request_id: UUID
     name: str
