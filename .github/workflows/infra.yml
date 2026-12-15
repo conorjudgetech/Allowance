@@ -1,0 +1,156 @@
+name: infra
+on:
+  push:
+    paths: ["infra/**", ".github/workflows/infra.yml"]
+  pull_request:
+    paths: ["infra/**", ".github/workflows/infra.yml"]
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      drift:
+        description: Check for drift only
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: infra-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+defaults:
+  run:
+    shell: bash
+    working-directory: infra
+env:
+  TF_IN_AUTOMATION: "true"
+  ARM_USE_OIDC: "true"
+  ARM_USE_AZUREAD: "true"
+  ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID_INFRA }}
+  ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+  TF_VAR_subscription_id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+  TF_VAR_acr_name: ${{ vars.ACR_NAME }}
+  TF_VAR_domain: ${{ vars.DOMAIN }}
+  TF_VAR_alert_email: ${{ vars.ALERT_EMAIL }}
+  TF_VAR_custom_domain_enabled: ${{ vars.CUSTOM_DOMAIN_ENABLED || 'false' }}
+  INIT: terraform -chdir=envs/prod init -input=false -backend-config=storage_account_name=${{ vars.TF_STATE_ACCOUNT }} -backend-config=resource_group_name=rg-allowance-bootstrap
+
+jobs:
+  checks:
+    if: github.event_name != 'schedule' && !inputs.drift
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - run: scripts/check-allowlist.sh
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e
+        with:
+          terraform_version: "1.17.0"
+          terraform_wrapper: false
+      - run: terraform fmt -check -recursive -diff
+      - run: |
+          for d in bootstrap envs/prod; do
+            terraform -chdir="$d" init -backend=false -input=false
+            terraform -chdir="$d" validate
+          done
+      - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337
+      - run: tflint --init && tflint --recursive --config "$PWD/.tflint.hcl"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - run: pipx run --spec checkov==3.4.14 checkov -d . --config-file .checkov.yaml
+      - run: shellcheck scripts/*.sh
+
+  plan:
+    needs: checks
+    if: github.event_name == 'pull_request' && vars.TF_STATE_ACCOUNT != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e
+        with:
+          terraform_version: "1.17.0"
+          terraform_wrapper: false
+      - run: |
+          $INIT
+          terraform -chdir=envs/prod plan -input=false -lock-timeout=5m -no-color | tee plan.txt
+          grep -E '^Plan:|^No changes' plan.txt | tee -a "$GITHUB_STEP_SUMMARY" > summary.txt || true
+      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
+        with:
+          script: |
+            const fs = require('fs');
+            const marker = '<!-- terraform-plan -->';
+            const body = `${marker}\n### Terraform plan: ${fs.readFileSync('infra/summary.txt', 'utf8').trim()}\n<details><summary>Full plan</summary>\n\n\`\`\`\n${fs.readFileSync('infra/plan.txt', 'utf8').slice(-60000)}\n\`\`\`\n</details>`;
+            const { owner, repo } = context.repo, issue_number = context.issue.number;
+            const old = (await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number })).find(c => c.body.startsWith(marker));
+            if (old) await github.rest.issues.updateComment({ owner, repo, comment_id: old.id, body });
+            else await github.rest.issues.createComment({ owner, repo, issue_number, body });
+
+  apply:
+    needs: checks
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.event_name != 'schedule' && !inputs.drift && vars.TF_STATE_ACCOUNT != ''
+    runs-on: ubuntu-latest
+    concurrency:
+      group: infra-apply
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e
+        with:
+          terraform_version: "1.17.0"
+          terraform_wrapper: false
+      - run: |
+          $INIT
+          terraform -chdir=envs/prod apply -input=false -lock-timeout=5m -auto-approve
+          o() { terraform -chdir=envs/prod output -raw "$1"; }
+          echo "API_URL=$(o api_url)" >> "$GITHUB_ENV"; echo "WEB_URL=$(o web_url)" >> "$GITHUB_ENV"
+          { echo '### Outputs'; echo '```json'; terraform -chdir=envs/prod output -json | jq 'map_values(.value)'; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      # See also: https://learn.microsoft.com/en-us/azure/developer/github/connect-from-azure-openid-connect
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906
+        if: vars.CUSTOM_DOMAIN_ENABLED == 'true'
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID_INFRA }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Bind the API certificate
+        if: vars.CUSTOM_DOMAIN_ENABLED == 'true'
+        run: az containerapp hostname bind -g rg-allowance-prod -n api --environment cae-allowance --hostname "api.${{ vars.DOMAIN }}" --validation-method CNAME
+      - name: Smoke test
+        run: |
+          curl -fsS --retry 10 --retry-delay 15 --retry-all-errors "$API_URL/healthz"
+          curl -sS --retry 10 --retry-delay 15 --retry-all-errors -o /dev/null -w 'web: HTTP %{http_code}\n' "$WEB_URL"
+      - name: Tag the release
+        continue-on-error: true
+        run: git tag "infra-$(date -u +%Y%m%d)-${{ github.run_number }}" && git push origin --tags
+
+  drift:
+    if: (github.event_name == 'schedule' || inputs.drift) && vars.TF_STATE_ACCOUNT != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e
+        with:
+          terraform_version: "1.17.0"
+          terraform_wrapper: false
+      - name: Check for drift
+        run: |
+          $INIT
+          code=0; terraform -chdir=envs/prod plan -input=false -lock=false -no-color -detailed-exitcode > plan.txt || code=$?
+          if [ "$code" -eq 1 ]; then cat plan.txt; exit 1; fi
+          title="Drift detected in production"
+          issue=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number')
+          if [ "$code" -eq 2 ]; then
+            { echo "Drift check: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"; echo '```'; grep -E '^\s*[-+~#]|^Plan:' plan.txt | tail -c 60000; echo '```'; } > body.md
+            if [ -n "$issue" ]; then gh issue comment "$issue" -F body.md; else gh issue create -t "$title" -F body.md; fi
+            exit 1
+          elif [ -n "$issue" ]; then gh issue close "$issue" -c "No drift: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"; fi
