@@ -1,5 +1,6 @@
 locals {
   tags            = { project = "allowance", managed-by = "terraform" }
+  web_host        = var.custom_domain_enabled ? "app.${var.domain}" : azurerm_static_web_app.web.default_host_name
   suffix          = random_string.suffix.result
   kv_secret_names = ["vapid-private-key"]
 }
