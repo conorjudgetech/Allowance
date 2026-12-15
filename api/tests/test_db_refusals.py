@@ -1,0 +1,164 @@
+from collections.abc import Callable
+
+import pytest
+from sqlalchemy import Engine
+from sqlalchemy.exc import DBAPIError
+
+from tests.scratch import Scratch
+
+DB = "refused by the database: "
+
+
+def frozen_then(work: Callable[[Scratch], object]) -> Callable[[Scratch], object]:
+    def attack(s: Scratch) -> object:
+        s.freeze()
+        return work(s)
+
+    return attack
+
+
+def paused_then(work: Callable[[Scratch], object]) -> Callable[[Scratch], object]:
+    def attack(s: Scratch) -> object:
+        s.pause()
+        return work(s)
+
+    return attack
+
+
+def over_the_limit_counting_what_runs(s: Scratch) -> None:
+    s.running(1500)
+    s.pending(2000, size="S2")
+    s.pending(1000)
+    s.pending(600)
+
+
+def over_the_owners_cap(s: Scratch) -> None:
+    s.run("UPDATE owners SET monthly_cap_cents = 3000 WHERE id = :o", o=s.owner)
+    s.running(2000, agent=s.add_agent())
+    s.pending(1001)
+
+
+def expired_then_waiting_again(s: Scratch) -> None:
+    rid = s.pending()
+    s.run("UPDATE requests SET status = 'EXPIRED' WHERE id = :r", r=rid)
+    s.run("UPDATE requests SET status = 'PENDING' WHERE id = :r", r=rid)
+
+
+ATTACKS: dict[str, tuple[Callable[[Scratch], object], str]] = {
+    "ask_while_stopped": (frozen_then(lambda s: s.request()), DB + "every agent is stopped"),
+    "ask_while_paused": (paused_then(lambda s: s.request()), DB + "this agent is paused"),
+    "ask_as_a_removed_agent": (
+        lambda s: (s.run("UPDATE agents SET archived_at = now() WHERE id = :a", a=s.agent), s.request()),
+        DB + "this agent has been removed",
+    ),
+    "a_kind_not_allowed": (lambda s: s.pending(450, kind="gpu"), DB + "gpu is not a kind this agent may ask for"),
+    "over_the_limit_for_one_thing": (
+        lambda s: s.pending(2001),
+        DB + "this is over the agent's limit for any one thing",
+    ),
+    "over_the_limit_counting_what_runs": (
+        over_the_limit_counting_what_runs,
+        DB + "this would take the agent over its monthly limit",
+    ),
+    "over_the_owners_cap": (over_the_owners_cap, DB + "this would take the owner over the monthly cap for all agents"),
+    "allowed_above_the_ask_line": (
+        lambda s: s.request(1380, size="S0"),
+        DB + "above the ask-first amount, only the owner can approve",
+    ),
+    "starts_half_way": (
+        lambda s: s.request(outcome="ALLOW", status="PENDING"),
+        DB + "a request starts as allowed, waiting for the owner, or refused",
+    ),
+    "backdated": (
+        lambda s: s.request(created_at="now() - interval '2 minutes'"),
+        DB + "a request is dated when it is made",
+    ),
+    "waits_too_long": (
+        lambda s: s.pending(expires_at="now() + interval '1 hour'"),
+        DB + "a request waits ten minutes at most",
+    ),
+    "born_approved": (
+        lambda s: s.pending(approved_by_passkey=f"'\\x{s.passkey.hex()}'::bytea"),
+        DB + "a request starts with no approval and no failure",
+    ),
+    "same_key_twice": (
+        lambda s: (s.request(idempotency_key="'twice'"), s.request(idempotency_key="'twice'")),
+        'unique constraint "requests_agent_id_idempotency_key_key"',
+    ),
+    "another_owners_agent": (lambda s: s.request(agent=Scratch(s.c).agent), "requests_owner_id_agent_id_fkey"),
+    "cheaper_after_the_fact": (
+        lambda s: s.run("UPDATE requests SET monthly_cents = 1 WHERE id = :r", r=s.pending()),
+        DB + "what was asked for never changes",
+    ),
+    "renamed_after_the_fact": (
+        lambda s: s.run("UPDATE requests SET name = 'agt-other' WHERE id = :r", r=s.request()),
+        DB + "what was asked for never changes",
+    ),
+    "refused_then_approved": (
+        lambda s: s.run(
+            "UPDATE requests SET status = 'APPROVED' WHERE id = :r", r=s.request(status="DENIED", outcome="DENY")
+        ),
+        DB + "once denied, a request can never become approved",
+    ),
+    "expired_then_waiting_again": (expired_then_waiting_again, DB + "once expired, a request can never become pending"),
+}
+
+
+@pytest.mark.parametrize("name", sorted(ATTACKS))
+def test_refused_with_the_api_checks_off(app_engine: Engine, name: str) -> None:
+    attack, words = ATTACKS[name]
+    with app_engine.connect() as c, c.begin(), pytest.raises(DBAPIError) as refused:
+        attack(Scratch(c))
+    assert words in str(refused.value.orig), str(refused.value.orig)
+
+
+def test_an_old_snapshot_cannot_write(app_engine: Engine) -> None:
+    snapshot = app_engine.connect().execution_options(isolation_level="REPEATABLE READ")
+    with snapshot as c, c.begin(), pytest.raises(DBAPIError, match="READ COMMITTED only"):
+        Scratch(c).request()
+
+
+def test_the_honest_paths_go_through(app_engine: Engine) -> None:
+    with app_engine.connect() as c, c.begin():
+        s = Scratch(c)
+        allowed = s.request()
+        resource = s.resource(allowed)
+        assert (s.status(allowed), s.held()) == ("APPROVED", 450)
+        s.start(resource)
+        assert (s.status(allowed), s.held()) == ("CREATED", 450)
+        s.release(resource)
+        assert (s.status(allowed), s.held()) == ("RELEASED", 0)
+        asked = s.pending(1380)
+        s.approve(asked)
+        s.start(s.resource(asked))
+        assert (s.status(asked), s.held()) == ("CREATED", 1380)
+        smaller = s.pending(1380)
+        assert s.held() == 1380 + 1380
+        s.approve(smaller, "Basic", 450)
+        assert s.held() == 1380 + 450
+        s.start(s.resource(smaller))
+        assert (s.status(smaller), s.held()) == ("CREATED", 1830)
+
+
+def test_exactly_at_the_limit_goes_through_and_a_cent_over_does_not(app_engine: Engine) -> None:
+    with app_engine.connect() as c, c.begin():
+        s = Scratch(c)
+        s.running(2000)
+        s.pending(2000)
+        s.pending(1000)
+        assert s.held() == 5000
+        with pytest.raises(DBAPIError, match="over its monthly limit"):
+            s.pending(1)
+
+
+def test_what_runs_out_of_time_or_is_released_frees_its_room(app_engine: Engine) -> None:
+    with app_engine.connect() as c, c.begin():
+        s = Scratch(c)
+        waiting = s.pending(2000)
+        resource = s.running(2000)
+        s.pending(1000)
+        s.run("UPDATE requests SET expires_at = now() - interval '1 second' WHERE id = :r", r=waiting)
+        s.pending(2000)
+        s.release(resource)
+        s.pending(2000)
+        assert s.held() == 5000
