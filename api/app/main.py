@@ -1,0 +1,74 @@
+import logging
+from collections.abc import Mapping
+from typing import Any
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy.orm import sessionmaker
+from starlette.exceptions import HTTPException
+
+from . import __version__
+from .config import Settings
+from .db import make_engine
+from .errors import ERRORS, Refusal
+from .routers import misc
+from .schemas import Problem
+from .service import Services
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or Settings.from_env()
+    engine = make_engine(settings.sqlalchemy_url, settings.db_pool_size, settings.db_max_overflow)
+    sessions = sessionmaker(engine, expire_on_commit=False)
+    services = Services(settings=settings, engine=engine, sessions=sessions)
+    app = FastAPI(title="Allowance API", version=__version__, responses=ERRORS)
+    app.state.services = services
+    plain_logs()
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[settings.web_origin],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    for module in (misc,):
+        app.include_router(module.router)
+    app.add_exception_handler(Refusal, _refusal)
+    app.add_exception_handler(RequestValidationError, _invalid)
+    app.add_exception_handler(HTTPException, _http)
+    return app
+
+
+def plain_logs() -> None:
+    root = logging.getLogger()
+    for handler in [h for h in root.handlers if type(h).__name__ == "RichHandler"]:
+        root.removeHandler(handler)
+    if not any(type(h) is logging.StreamHandler for h in root.handlers):
+        plain = logging.StreamHandler()
+        plain.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+        root.addHandler(plain)
+    root.setLevel(logging.WARNING)
+
+
+def _json(status: int, problem: dict[str, Any], headers: Mapping[str, str] | None = None) -> JSONResponse:
+    return JSONResponse(problem, status_code=status, headers=headers)
+
+
+async def _refusal(request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, Refusal)
+    return _json(exc.status, exc.problem(), exc.headers)
+
+
+# See also: https://fastapi.tiangolo.com/tutorial/handling-errors/#override-request-validation-exceptions
+async def _invalid(request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, RequestValidationError)
+    errors = [f"{'.'.join(str(p) for p in e['loc'][1:]) or e['loc'][0]}: {e['msg']}" for e in exc.errors()]
+    return _json(422, Problem(code="INVALID_INPUT", message="The input is not valid.", errors=errors).model_dump())
+
+
+async def _http(request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, HTTPException)
+    code = {400: "BAD_REQUEST", 404: "NOT_FOUND", 405: "METHOD_NOT_ALLOWED"}.get(exc.status_code, "HTTP_ERROR")
+    return _json(exc.status_code, Problem(code=code, message=str(exc.detail)).model_dump(), exc.headers)
