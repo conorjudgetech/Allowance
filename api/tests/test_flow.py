@@ -10,7 +10,7 @@ from app import decisions, loop
 from app.provision import FakeProvisioner
 from app.service import Services
 from tests.authenticator import SoftPasskey
-from tests.conftest import sign_up
+from tests.conftest import Hold, sign_up
 from tests.helpers import approve, ask, bearer, claude, library_says, make_agent, mine, settle, unique
 
 
@@ -375,3 +375,27 @@ def test_another_owner_sees_none_of_it(client: TestClient, owner: SoftPasskey, s
 def test_text_the_database_cannot_hold_is_refused_as_input(client: TestClient, owner: SoftPasskey) -> None:
     r = ask(client, claude(client), "database", "Basic", reason="A NUL \x00 character")
     assert (r.status_code, r.json()["code"]) == (422, "INVALID_INPUT")
+
+
+def test_with_the_engine_switched_off_the_database_refuses_to_run_it(
+    client: TestClient,
+    owner: SoftPasskey,
+    services: Services,
+    fake: FakeProvisioner,
+    hold: Hold,
+    owner_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    agent = claude(client)
+    monkeypatch.setattr(decisions, "check", lambda *args, **kwargs: None)
+    asked = ask(client, agent, "database", "Basic", name=unique("paused")).json()
+    assert hold.started.wait(10)
+    agent_id = client.get("/v1/agents").json()[0]["id"]
+    with owner_engine.begin() as c:
+        c.execute(text("UPDATE agents SET paused_at = now(), paused_reason = 'stuck' WHERE id = :a"), {"a": agent_id})
+    hold.release()
+    settle(services)
+    failed = mine(client, agent, asked["request_id"])
+    assert (failed["status"], failed["resource"]["status"]) == ("FAILED", "FAILED")
+    assert failed["reasons"][-1]["message"] == "refused by the database: this agent is paused"
+    assert failed["resource"]["azure_id"] not in fake.running

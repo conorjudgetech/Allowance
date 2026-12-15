@@ -341,6 +341,80 @@ BEGIN
 END $$;
 CREATE TRIGGER trg_approvals_guard BEFORE INSERT ON approvals FOR EACH ROW EXECUTE FUNCTION approvals_guard();
 
+CREATE FUNCTION resources_guard() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE o owners; a agents; r requests; approved_size text; approved_cents bigint;
+BEGIN
+    IF NEW.status <> 'CREATING' OR NEW.reminded_at IS NOT NULL THEN
+        PERFORM refuse('AL007', 'a resource starts as being created');
+    END IF;
+    SELECT * INTO o FROM owners WHERE id = NEW.owner_id FOR UPDATE;
+    SELECT * INTO r FROM requests WHERE id = NEW.request_id;
+    SELECT * INTO a FROM agents WHERE id = r.agent_id;
+    IF r.status IS DISTINCT FROM 'APPROVED' OR clock_timestamp() >= r.expires_at THEN
+        PERFORM refuse('AL006', 'a resource is created only for an approved request, in time');
+    END IF;
+    SELECT size, monthly_cents INTO approved_size, approved_cents FROM approvals WHERE request_id = r.id;
+    IF NOT FOUND THEN
+        approved_size := r.size;
+        approved_cents := r.monthly_cents;
+    END IF;
+    IF (NEW.owner_id, NEW.agent_id, NEW.name, NEW.kind, NEW.region, NEW.size, NEW.monthly_cents)
+       IS DISTINCT FROM (r.owner_id, r.agent_id, r.name, r.kind, r.region, approved_size, approved_cents) THEN
+        PERFORM refuse('AL007', 'a resource must be exactly what was approved');
+    END IF;
+    IF r.outcome = 'ALLOW' AND approved_cents > a.ask_above_cents THEN
+        PERFORM refuse('AL004', 'above the ask-first amount as it is now, and the owner has not approved it');
+    END IF;
+    PERFORM within_rules(o, a, r.kind, approved_cents, approved_cents);
+    RETURN NEW;
+END $$;
+CREATE TRIGGER trg_resources_guard BEFORE INSERT ON resources FOR EACH ROW EXECUTE FUNCTION resources_guard();
+
+CREATE FUNCTION resources_change() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE o owners; a agents; r requests;
+BEGIN
+    IF (NEW.id, NEW.request_id, NEW.owner_id, NEW.agent_id, NEW.name, NEW.kind, NEW.size, NEW.region, NEW.azure_id,
+        NEW.monthly_cents, NEW.hourly_micro, NEW.created_at)
+       IS DISTINCT FROM
+       (OLD.id, OLD.request_id, OLD.owner_id, OLD.agent_id, OLD.name, OLD.kind, OLD.size, OLD.region, OLD.azure_id,
+        OLD.monthly_cents, OLD.hourly_micro, OLD.created_at) THEN
+        PERFORM refuse('AL007', 'what was created never changes');
+    END IF;
+    IF NEW.status <> OLD.status AND NOT ((OLD.status = 'CREATING' AND NEW.status IN ('RUNNING', 'FAILED'))
+                                         OR (OLD.status = 'RUNNING' AND NEW.status = 'RELEASED')) THEN
+        PERFORM refuse('AL006', format('once %s, a resource can never become %s', lower(OLD.status), lower(NEW.status)));
+    END IF;
+    IF (OLD.running_at IS NOT NULL AND NEW.running_at IS DISTINCT FROM OLD.running_at)
+       OR (OLD.released_at IS NOT NULL AND NEW.released_at IS DISTINCT FROM OLD.released_at) THEN
+        PERFORM refuse('AL006', 'when it started running, or was deleted, never changes');
+    END IF;
+    IF NEW.lease_until IS DISTINCT FROM OLD.lease_until AND NEW.status <> 'RUNNING' THEN
+        PERFORM refuse('AL006', 'only a running resource can be kept');
+    END IF;
+    IF NEW.status = 'RUNNING' AND (OLD.status = 'CREATING' OR NEW.lease_until IS DISTINCT FROM OLD.lease_until) THEN
+        SELECT * INTO o FROM owners WHERE id = NEW.owner_id FOR UPDATE;
+        IF o.frozen_at IS NOT NULL THEN
+            PERFORM refuse('AL003', 'every agent is stopped');
+        END IF;
+        IF NEW.lease_until > clock_timestamp() + interval '90 days' THEN
+            PERFORM refuse('AL006', 'a resource is kept for 90 days at most at a time');
+        END IF;
+    END IF;
+    IF NEW.status = 'RUNNING' AND OLD.status = 'CREATING' THEN
+        SELECT * INTO r FROM requests WHERE id = NEW.request_id;
+        SELECT * INTO a FROM agents WHERE id = NEW.agent_id;
+        IF r.status IS DISTINCT FROM 'APPROVED' OR clock_timestamp() >= r.expires_at THEN
+            PERFORM refuse('AL006', 'this request expired, or ended, before it was created');
+        END IF;
+        IF r.outcome = 'ALLOW' AND NEW.monthly_cents > a.ask_above_cents THEN
+            PERFORM refuse('AL004', 'above the ask-first amount as it is now, and the owner has not approved it');
+        END IF;
+        PERFORM within_rules(o, a, NEW.kind, NEW.monthly_cents, NEW.monthly_cents);
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER trg_resources_change BEFORE UPDATE ON resources FOR EACH ROW EXECUTE FUNCTION resources_change();
+
 CREATE FUNCTION resources_follow() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF NEW.status = 'RUNNING' THEN
@@ -353,6 +427,28 @@ END $$;
 CREATE TRIGGER trg_resources_follow AFTER UPDATE ON resources FOR EACH ROW
     WHEN (NEW.status IS DISTINCT FROM OLD.status) EXECUTE FUNCTION resources_follow();
 
+CREATE FUNCTION read_committed_only() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp
+AS $$
+BEGIN
+    IF current_setting('transaction_isolation') <> 'read committed' THEN
+        PERFORM refuse('AL009', 'requests and resources are written at READ COMMITTED only, so every sum is current');
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER trg_a_read_committed BEFORE INSERT OR UPDATE ON requests FOR EACH ROW
+    EXECUTE FUNCTION read_committed_only();
+CREATE TRIGGER trg_a_read_committed BEFORE INSERT ON approvals FOR EACH ROW EXECUTE FUNCTION read_committed_only();
+CREATE TRIGGER trg_a_read_committed BEFORE INSERT OR UPDATE ON resources FOR EACH ROW
+    EXECUTE FUNCTION read_committed_only();
+
+CREATE FUNCTION append_only() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+    PERFORM refuse('AL008', TG_TABLE_NAME || ' rows are append-only: never changed, never deleted');
+    RETURN NULL;
+END $$;
+CREATE TRIGGER trg_append_only BEFORE UPDATE OR DELETE ON approvals FOR EACH ROW EXECUTE FUNCTION append_only();
+CREATE TRIGGER trg_append_only BEFORE UPDATE OR DELETE ON events FOR EACH ROW EXECUTE FUNCTION append_only();
+
 CREATE FUNCTION events_notify() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     PERFORM pg_notify('allowance', json_build_object('id', NEW.id, 'owner_id', NEW.owner_id, 'kind', NEW.kind,
@@ -360,6 +456,8 @@ BEGIN
     RETURN NULL;
 END $$;
 CREATE TRIGGER trg_events_notify AFTER INSERT ON events FOR EACH ROW EXECUTE FUNCTION events_notify();
+
+DO $$ BEGIN EXECUTE format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC', current_database()); END $$;
 GRANT SELECT, INSERT, UPDATE ON owners, agents, requests, resources, prices TO allowance_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON passkeys, sessions, challenges, push_subscriptions, devices TO allowance_app;
 GRANT SELECT, INSERT ON approvals, events TO allowance_app;
