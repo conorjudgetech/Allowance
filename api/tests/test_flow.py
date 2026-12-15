@@ -6,7 +6,7 @@ from allowance_rules import DUBLIN
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
-from app import loop
+from app import decisions, loop
 from app.provision import FakeProvisioner
 from app.service import Services
 from tests.authenticator import SoftPasskey
@@ -218,6 +218,45 @@ def test_when_azure_fails_nothing_runs_and_the_room_is_free(
         "room_left_cents"
     ]
     assert room == 5000
+
+
+@pytest.mark.parametrize(
+    ("rules", "stop", "asks", "words"),
+    [
+        ({}, False, [("gpu", "NC24ads_A100_v4")], "above the ask-first amount, only the owner can approve"),
+        ({"ask_above_cents": 2000, "kinds": ["database"]}, False, [("server", "B1")], "server is not a kind"),
+        ({}, True, [("database", "Basic")], "every agent is stopped"),
+        (
+            {"monthly_limit_cents": 800, "per_resource_limit_cents": 800, "ask_above_cents": 800},
+            False,
+            [("database", "Basic"), ("database", "Basic")],
+            "this would take the agent over its monthly limit",
+        ),
+    ],
+)
+def test_with_the_engine_switched_off_the_database_still_refuses(
+    client: TestClient,
+    owner: SoftPasskey,
+    services: Services,
+    monkeypatch: pytest.MonkeyPatch,
+    rules: dict[str, object],
+    stop: bool,
+    asks: list[tuple[str, str]],
+    words: str,
+) -> None:
+    agent = claude(client, **rules)
+    if stop:
+        client.put("/v1/owner/freeze", json={"frozen": True})
+    allow = decisions.Decision(decisions.Outcome.ALLOW, (decisions.Reason("WITHIN_ALLOWANCE", "Fine."),), 0)
+    monkeypatch.setattr(decisions, "decide", lambda *args: allow)
+    *first, last = asks
+    for kind, size in first:
+        assert ask(client, agent, kind, size).status_code == 201
+    r = ask(client, agent, *last)
+    assert (r.status_code, r.json()["code"]) == (409, "REFUSED_BY_DATABASE")
+    assert r.json()["message"] == f"refused by the database: {words}" or words in r.json()["message"]
+    assert len(client.get("/v1/requests").json()) == len(first)
+    settle(services)
 
 
 def test_an_approval_signed_for_another_request_or_replayed_is_refused(client: TestClient, owner: SoftPasskey) -> None:

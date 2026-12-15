@@ -171,6 +171,176 @@ CREATE TABLE devices (
     last_seen_at timestamptz
 );
 
+CREATE FUNCTION refuse(code text, message text) RETURNS void LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+    RAISE EXCEPTION USING ERRCODE = code, MESSAGE = 'refused by the database: ' || message;
+END $$;
+
+CREATE FUNCTION held_cents(p_owner uuid, p_agent uuid DEFAULT NULL) RETURNS bigint LANGUAGE sql VOLATILE
+SET search_path = pg_catalog, public, pg_temp AS $$
+    SELECT coalesce(sum(coalesce(a.monthly_cents, r.monthly_cents)), 0)::bigint
+    FROM requests r LEFT JOIN approvals a ON a.request_id = r.id
+    WHERE r.owner_id = p_owner AND (p_agent IS NULL OR r.agent_id = p_agent)
+      AND (r.status = 'CREATED' OR (r.status IN ('PENDING', 'APPROVED') AND r.expires_at > clock_timestamp()))
+$$;
+
+CREATE FUNCTION within_rules(o owners, a agents, p_kind text, p_cents bigint, p_counted bigint) RETURNS void
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+    IF o.frozen_at IS NOT NULL THEN
+        PERFORM refuse('AL003', 'every agent is stopped');
+    END IF;
+    IF a.archived_at IS NOT NULL THEN
+        PERFORM refuse('AL010', 'this agent has been removed');
+    END IF;
+    IF a.paused_at IS NOT NULL THEN
+        PERFORM refuse('AL005', 'this agent is paused');
+    END IF;
+    IF NOT (p_kind = ANY (a.kinds)) THEN
+        PERFORM refuse('AL002', format('%s is not a kind this agent may ask for', p_kind));
+    END IF;
+    IF p_cents > a.per_resource_limit_cents THEN
+        PERFORM refuse('AL002', 'this is over the agent''s limit for any one thing');
+    END IF;
+    IF held_cents(o.id, a.id) - p_counted + p_cents > a.monthly_limit_cents THEN
+        PERFORM refuse('AL001', 'this would take the agent over its monthly limit');
+    END IF;
+    IF held_cents(o.id) - p_counted + p_cents > o.monthly_cap_cents THEN
+        PERFORM refuse('AL001', 'this would take the owner over the monthly cap for all agents');
+    END IF;
+END $$;
+
+-- See also: https://www.postgresql.org/docs/current/plpgsql-trigger.html#PLPGSQL-TRIGGER-EXAMPLE
+CREATE FUNCTION requests_guard() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE o owners; a agents;
+BEGIN
+    IF (NEW.outcome, NEW.status) NOT IN (('ALLOW', 'APPROVED'), ('ASK', 'PENDING'), ('DENY', 'DENIED')) THEN
+        PERFORM refuse('AL010', 'a request starts as allowed, waiting for the owner, or refused');
+    END IF;
+    IF abs(extract(epoch FROM NEW.created_at - clock_timestamp())) > 60 THEN
+        PERFORM refuse('AL006', 'a request is dated when it is made');
+    END IF;
+    IF NEW.expires_at > NEW.created_at + interval '10 minutes' THEN
+        PERFORM refuse('AL006', 'a request waits ten minutes at most');
+    END IF;
+    IF NEW.approved_by_passkey IS NOT NULL OR NEW.failure IS NOT NULL THEN
+        PERFORM refuse('AL010', 'a request starts with no approval and no failure');
+    END IF;
+    IF NEW.status = 'DENIED' THEN
+        RETURN NEW;
+    END IF;
+    SELECT * INTO o FROM owners WHERE id = NEW.owner_id FOR UPDATE;
+    SELECT * INTO a FROM agents WHERE id = NEW.agent_id;
+    IF NEW.status = 'APPROVED' AND NEW.monthly_cents > a.ask_above_cents THEN
+        PERFORM refuse('AL004', 'above the ask-first amount, only the owner can approve');
+    END IF;
+    PERFORM within_rules(o, a, NEW.kind, NEW.monthly_cents, 0);
+    RETURN NEW;
+END $$;
+CREATE TRIGGER trg_requests_guard BEFORE INSERT ON requests FOR EACH ROW EXECUTE FUNCTION requests_guard();
+
+CREATE FUNCTION request_terms_fixed() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+    IF (NEW.id, NEW.owner_id, NEW.agent_id, NEW.idempotency_key, NEW.kind, NEW.size, NEW.region, NEW.name,
+        NEW.monthly_cents, NEW.currency, NEW.reason, NEW.outcome, NEW.reasons, NEW.created_at)
+       IS DISTINCT FROM
+       (OLD.id, OLD.owner_id, OLD.agent_id, OLD.idempotency_key, OLD.kind, OLD.size, OLD.region, OLD.name,
+        OLD.monthly_cents, OLD.currency, OLD.reason, OLD.outcome, OLD.reasons, OLD.created_at) THEN
+        PERFORM refuse('AL004', 'what was asked for never changes (kind, size, name, price and the rest)');
+    END IF;
+    IF NEW.approved_by_passkey IS DISTINCT FROM OLD.approved_by_passkey
+       AND NOT (OLD.status = 'PENDING' AND NEW.status = 'APPROVED') THEN
+        PERFORM refuse('AL004', 'the approving passkey is written once, when the owner approves');
+    END IF;
+    IF NEW.failure IS DISTINCT FROM OLD.failure AND NOT (OLD.status <> 'FAILED' AND NEW.status = 'FAILED') THEN
+        PERFORM refuse('AL006', 'why a request failed is written once, when it fails');
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER trg_request_terms_fixed BEFORE UPDATE ON requests FOR EACH ROW EXECUTE FUNCTION request_terms_fixed();
+
+CREATE FUNCTION request_status() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE o owners; a agents; ap approvals;
+BEGIN
+    IF NEW.expires_at IS DISTINCT FROM OLD.expires_at
+       AND NOT coalesce(NEW.expires_at <= OLD.expires_at
+                        OR (OLD.status = 'PENDING' AND NEW.status = 'APPROVED'
+                            AND NEW.expires_at <= clock_timestamp() + interval '11 minutes'), false) THEN
+        PERFORM refuse('AL006', 'a request''s time can only run out sooner');
+    END IF;
+    IF NEW.status = OLD.status THEN
+        RETURN NEW;
+    END IF;
+    IF NOT ((OLD.status = 'PENDING' AND NEW.status IN ('APPROVED', 'DECLINED', 'EXPIRED', 'CANCELLED'))
+            OR (OLD.status = 'APPROVED' AND NEW.status IN ('CREATED', 'FAILED', 'EXPIRED', 'CANCELLED'))
+            OR (OLD.status = 'CREATED' AND NEW.status = 'RELEASED')) THEN
+        PERFORM refuse('AL006', format('once %s, a request can never become %s', lower(OLD.status), lower(NEW.status)));
+    END IF;
+    IF NEW.status = 'APPROVED' THEN
+        SELECT * INTO ap FROM approvals WHERE request_id = NEW.id;
+        IF ap.request_id IS NULL OR NEW.approved_by_passkey IS DISTINCT FROM ap.credential_id THEN
+            PERFORM refuse('AL004', 'a request is approved only with the owner''s signed approval');
+        END IF;
+        SELECT * INTO o FROM owners WHERE id = NEW.owner_id FOR UPDATE;
+        SELECT * INTO a FROM agents WHERE id = NEW.agent_id;
+        IF clock_timestamp() >= OLD.expires_at THEN
+            PERFORM refuse('AL006', 'this request expired before it was approved');
+        END IF;
+        PERFORM within_rules(o, a, NEW.kind, ap.monthly_cents, ap.monthly_cents);
+    ELSIF NEW.status = 'CREATED'
+          AND NOT EXISTS (SELECT FROM resources WHERE request_id = NEW.id AND status = 'RUNNING') THEN
+        PERFORM refuse('AL007', 'a request is created only when its resource runs');
+    ELSIF NEW.status = 'RELEASED'
+          AND NOT EXISTS (SELECT FROM resources WHERE request_id = NEW.id AND status = 'RELEASED') THEN
+        PERFORM refuse('AL007', 'a request is released only when its resource is deleted');
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER trg_request_status BEFORE UPDATE ON requests FOR EACH ROW EXECUTE FUNCTION request_status();
+
+CREATE FUNCTION approvals_guard() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE o owners; r requests; t jsonb;
+BEGIN
+    SELECT * INTO o FROM owners WHERE id = NEW.owner_id FOR UPDATE;
+    SELECT * INTO r FROM requests WHERE id = NEW.request_id;
+    IF r.owner_id IS DISTINCT FROM NEW.owner_id THEN
+        PERFORM refuse('AL004', 'only the request''s own owner can approve it');
+    END IF;
+    IF NOT EXISTS (SELECT FROM passkeys WHERE credential_id = NEW.credential_id AND owner_id = NEW.owner_id) THEN
+        PERFORM refuse('AL004', 'only one of the owner''s own passkeys can approve');
+    END IF;
+    IF o.frozen_at IS NOT NULL THEN
+        PERFORM refuse('AL003', 'every agent is stopped');
+    END IF;
+    IF r.status <> 'PENDING' THEN
+        PERFORM refuse('AL006', 'only a request waiting for the owner can be approved');
+    END IF;
+    IF clock_timestamp() >= r.expires_at THEN
+        PERFORM refuse('AL006', 'this request expired before it was approved');
+    END IF;
+    IF NEW.challenge <> sha256(NEW.terms || NEW.nonce) THEN
+        PERFORM refuse('AL004', 'the approval does not match the terms that were signed');
+    END IF;
+    IF convert_from(NEW.client_data_json, 'UTF8')::jsonb ->> 'challenge'
+       IS DISTINCT FROM rtrim(translate(encode(NEW.challenge, 'base64'), '+/', '-_'), '=') THEN
+        PERFORM refuse('AL004', 'the passkey signed a different challenge');
+    END IF;
+    t := convert_from(NEW.terms, 'UTF8')::jsonb;
+    IF (t ->> 'request', t ->> 'agent', t ->> 'kind', t ->> 'region', t ->> 'name', t ->> 'size',
+        (t ->> 'monthly_cents')::bigint)
+       IS DISTINCT FROM (r.id::text, r.agent_id::text, r.kind, r.region, r.name, r.size, r.monthly_cents) THEN
+        PERFORM refuse('AL004', 'the signed terms are not this request''s');
+    END IF;
+    IF NOT t -> 'choices' @> jsonb_build_array(jsonb_build_object('size', NEW.size, 'monthly_cents', NEW.monthly_cents))
+    THEN
+        PERFORM refuse('AL004', 'the owner did not sign for this size at this price');
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER trg_approvals_guard BEFORE INSERT ON approvals FOR EACH ROW EXECUTE FUNCTION approvals_guard();
+
 CREATE FUNCTION resources_follow() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF NEW.status = 'RUNNING' THEN
