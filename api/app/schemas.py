@@ -73,6 +73,11 @@ class OwnerUpdate(In):
     assertion: WebAuthnJSON | None = Field(None, description="Needed when the cap goes up (a step-up assertion).")
 
 
+class FreezeIn(In):
+    frozen: bool
+    assertion: WebAuthnJSON | None = Field(None, description="Needed to restart (a step-up assertion).")
+
+
 class Rules(BaseModel):
     monthly_limit_cents: Cents = Field(description="Everything it runs and waits for together, in cents a month.")
     per_resource_limit_cents: Cents = Field(description="The most for any one thing, in cents a month.")

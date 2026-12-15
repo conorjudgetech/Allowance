@@ -274,6 +274,21 @@ def test_the_record_lists_newest_first_and_filters(client: TestClient, owner: So
         assert c.execute(text("SELECT count(*) FROM requests WHERE agent_id = :a"), {"a": agent_id}).scalar_one() == 3
 
 
+def test_a_flood_of_asks_ends_in_429_and_leaves_no_more_rows(
+    client: TestClient, owner: SoftPasskey, app_engine: Engine
+) -> None:
+    agent = claude(client, max_per_hour=1)
+    first = ask(client, agent, "database", "Basic", key="first").json()
+    answers = [ask(client, agent, "server", "B1").status_code for _ in range(11)]
+    assert answers == [201] * 10 + [429]
+    r = ask(client, agent, "server", "B1")
+    assert (r.status_code, r.json()["code"]) == (429, "RATE_LIMIT")
+    again = ask(client, agent, "database", "Basic", key="first")
+    assert (again.status_code, again.json()["request_id"]) == (200, first["request_id"])
+    assert len(client.get("/v1/requests").json()) == 11
+    assert client.put("/v1/owner/freeze", json={"frozen": True}).json()["frozen"] is True
+
+
 def test_another_owner_sees_none_of_it(client: TestClient, owner: SoftPasskey, services: Services) -> None:
     agent = claude(client)
     waiting = ask(client, agent, "database", "S0").json()["request_id"]

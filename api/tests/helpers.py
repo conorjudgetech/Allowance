@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
-from allowance_rules import AgentPolicy, Policy, Request, State, decide
+from allowance_rules import AgentPolicy, Created, Freeze, Policy, Request, State, Submit, apply_event, decide
 from fastapi.testclient import TestClient
 
 from app.service import Services
@@ -76,3 +76,17 @@ def library_says(**ask: Any) -> list[str]:
     request = Request("claude", kind, size, "northeurope", "agt-x", cents, "k")
     now = datetime.now(UTC)
     return [r.message for r in decide(Policy(10_000, (agent,)), State(frozen=frozen), request, now).reasons]
+
+
+def library_refuses_creating_while_stopped() -> str:
+    policy, now = (
+        Policy(10_000, (AgentPolicy("claude", "Claude Code", 5000, 2000, 1000, frozenset({"database"})),)),
+        datetime.now(UTC),
+    )
+    allowed = apply_event(
+        policy, State(), Submit(Request("claude", "database", "Basic", "northeurope", "agt-x", 450, "k"), "r"), now
+    )
+    stopped = apply_event(policy, allowed.state, Freeze(), now).state
+    result = apply_event(policy, stopped, Created("r", "database", "Basic", "northeurope", 450), now)
+    assert result.reason is not None
+    return result.reason.message

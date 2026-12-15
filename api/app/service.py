@@ -8,7 +8,7 @@ import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
 import anyio
@@ -538,6 +538,47 @@ def keep(db: Session, owner_id: UUID, resource_id: UUID) -> m.Resource:
     flush(db)
     db.commit()
     return resource
+
+
+async def stop(s: Services, owner_id: UUID, by: Literal["phone", "button"]) -> m.Owner:
+
+    def write(db: Session) -> m.Owner:
+        owner = lock_owner(db, owner_id)
+        if owner.frozen_at is None:
+            owner.frozen_at = now_utc()
+            emit(db, owner.id, "owner.frozen", by=by)
+            db.commit()
+        return owner
+
+    owner = await in_db(s, write)
+    s.tasks.start(delete_everything, s, owner_id)
+    return owner
+
+
+# See also: https://anyio.readthedocs.io/en/stable/tasks.html#creating-and-managing-tasks
+async def delete_everything(s: Services, owner_id: UUID) -> None:
+    stmt = select(m.Resource.id).where(m.Resource.owner_id == owner_id, m.Resource.status == "RUNNING")
+    ids = await in_db(s, lambda db: list(db.scalars(stmt)))
+    async with anyio.create_task_group() as group:
+        for rid in ids:
+            group.start_soon(let_go, s, rid, "stopped")
+
+
+async def let_go(s: Services, resource_id: UUID, why: Why) -> None:
+    try:
+        await release(s, resource_id, why)
+    except Refusal as e:
+        log.warning("resource %s was not deleted (%s): %s", resource_id, why, e.message)
+
+
+def restart(db: Session, settings: Settings, owner_id: UUID, assertion: dict[str, Any] | None) -> m.Owner:
+    owner = lock_owner(db, owner_id)
+    if owner.frozen_at is not None:
+        passkeys.step_up(db, settings, owner, assertion, "Restarting agents")
+        owner.frozen_at = None
+        emit(db, owner.id, "owner.unfrozen")
+        db.commit()
+    return owner
 
 
 def update_owner(db: Session, settings: Settings, owner: m.Owner, body: OwnerUpdate) -> m.Owner:
