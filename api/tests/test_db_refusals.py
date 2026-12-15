@@ -9,6 +9,11 @@ from tests.scratch import Scratch
 DB = "refused by the database: "
 
 
+def other_owners_passkey(s: Scratch) -> bytes:
+    other = Scratch(s.c)
+    return other.passkey
+
+
 def frozen_then(work: Callable[[Scratch], object]) -> Callable[[Scratch], object]:
     def attack(s: Scratch) -> object:
         s.freeze()
@@ -38,10 +43,27 @@ def over_the_owners_cap(s: Scratch) -> None:
     s.pending(1001)
 
 
+def approved_after_the_limit_was_cut(s: Scratch) -> None:
+    rid = s.pending(1380)
+    s.run("UPDATE agents SET monthly_limit_cents = 1000, per_resource_limit_cents = 1000, ask_above_cents = 1000")
+    s.approve(rid)
+
+
+def approved_late(s: Scratch) -> None:
+    rid = s.pending()
+    s.run("UPDATE requests SET expires_at = now() - interval '1 second' WHERE id = :r", r=rid)
+    s.approval(rid)
+
+
 def expired_then_waiting_again(s: Scratch) -> None:
     rid = s.pending()
     s.run("UPDATE requests SET status = 'EXPIRED' WHERE id = :r", r=rid)
     s.run("UPDATE requests SET status = 'PENDING' WHERE id = :r", r=rid)
+
+
+def terms_of_another_request(s: Scratch) -> None:
+    mine, other = s.pending(), s.pending()
+    s.approval(mine, terms=s.terms(other))
 
 
 ATTACKS: dict[str, tuple[Callable[[Scratch], object], str]] = {
@@ -101,6 +123,57 @@ ATTACKS: dict[str, tuple[Callable[[Scratch], object], str]] = {
         DB + "once denied, a request can never become approved",
     ),
     "expired_then_waiting_again": (expired_then_waiting_again, DB + "once expired, a request can never become pending"),
+    "approved_without_a_signature": (
+        lambda s: s.run("UPDATE requests SET status = 'APPROVED' WHERE id = :r", r=s.pending()),
+        DB + "a request is approved only with the owner's signed approval",
+    ),
+    "approved_after_the_limit_was_cut": (
+        approved_after_the_limit_was_cut,
+        DB + "this is over the agent's limit for any one thing",
+    ),
+    "more_time": (
+        lambda s: s.run("UPDATE requests SET expires_at = expires_at + interval '1 hour' WHERE id = :r", r=s.pending()),
+        DB + "a request's time can only run out sooner",
+    ),
+    "a_passkey_slipped_in": (
+        lambda s: s.run("UPDATE requests SET approved_by_passkey = :k WHERE id = :r", k=s.passkey, r=s.pending()),
+        DB + "the approving passkey is written once",
+    ),
+    "failed_without_a_reason": (
+        lambda s: s.run("UPDATE requests SET status = 'FAILED' WHERE id = :r", r=s.request()),
+        'violates check constraint "requests_failure"',
+    ),
+    "an_approval_without_a_passkey": (
+        lambda s: s.approval(s.pending(), credential=b""),
+        DB + "only one of the owner's own passkeys can approve",
+    ),
+    "a_strangers_passkey": (
+        lambda s: s.approval(s.pending(), credential=other_owners_passkey(s)),
+        DB + "only one of the owner's own passkeys can approve",
+    ),
+    "tampered_terms": (
+        lambda s: (rid := s.pending(), s.approval(rid, signed=s.terms(rid, [("S0", 1)])))[1],
+        DB + "the approval does not match the terms that were signed",
+    ),
+    "a_different_challenge_signed": (
+        lambda s: s.approval(s.pending(), signed_challenge=b"x" * 32),
+        DB + "the passkey signed a different challenge",
+    ),
+    "terms_of_another_request": (terms_of_another_request, DB + "the signed terms are not this request's"),
+    "a_size_not_signed_for": (
+        lambda s: s.approval(s.pending(), "S2", 6900),
+        DB + "the owner did not sign for this size at this price",
+    ),
+    "cheaper_than_signed": (
+        lambda s: s.approval(s.pending(), "Basic", 100),
+        DB + "the owner did not sign for this size at this price",
+    ),
+    "approved_while_stopped": (frozen_then(lambda s: s.approval(s.pending())), DB + "every agent is stopped"),
+    "approved_late": (approved_late, DB + "this request expired before it was approved"),
+    "approving_what_was_allowed": (
+        lambda s: s.approval(s.request()),
+        DB + "only a request waiting for the owner can be approved",
+    ),
 }
 
 
