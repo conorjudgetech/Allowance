@@ -1,11 +1,18 @@
 locals {
   tags            = { project = "allowance", managed-by = "terraform" }
+  bootstrap       = "rg-allowance-bootstrap"
   web_host        = var.custom_domain_enabled ? "app.${var.domain}" : azurerm_static_web_app.web.default_host_name
   suffix          = random_string.suffix.result
   kv_secret_names = ["vapid-private-key"]
 }
 
 data "azurerm_client_config" "current" {}
+
+data "azurerm_user_assigned_identity" "id" {
+  for_each            = { runtime = "id-allowance-api-runtime", api = "id-allowance-gh-api", web = "id-allowance-gh-web" }
+  name                = each.value
+  resource_group_name = local.bootstrap
+}
 
 resource "azurerm_resource_group" "prod" {
   name     = "rg-allowance-prod"
