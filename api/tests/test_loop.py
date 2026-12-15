@@ -5,6 +5,7 @@ from uuid import UUID
 
 import anyio
 import pytest
+from allowance_rules import DUBLIN
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
@@ -14,7 +15,7 @@ from app.main import create_app
 from app.provision import FakeProvisioner, ProvisionError
 from app.service import Services
 from tests.authenticator import SoftPasskey
-from tests.helpers import approve, ask, claude, mine, settle, unique
+from tests.helpers import approve, ask, claude, mine, next_morning, settle, unique
 
 
 def tick(services: Services, at: datetime) -> bool:
@@ -56,6 +57,27 @@ def test_a_waiting_ask_expires_after_ten_minutes_and_frees_its_room(
     assert room(client, agent) == 5000
     me = client.get("/v1/me").json()["id"]
     assert events(app_engine, me, "request.expired") == [{"status": "EXPIRED"}]
+
+
+def test_the_owner_is_told_once_the_day_before_and_keeping_starts_again(
+    client: TestClient, owner: SoftPasskey, services: Services, app_engine: Engine
+) -> None:
+    agent = claude(client)
+    resource = running(client, services, agent, unique("remind-me"))
+    lease = datetime.fromisoformat(resource["lease_until"])
+    tick(services, lease - timedelta(days=1, minutes=1))
+    me = client.get("/v1/me").json()["id"]
+    assert events(app_engine, me, "resource.expiring") == []
+    tick(services, lease - timedelta(hours=23))
+    tick(services, lease - timedelta(hours=22))
+    [told] = events(app_engine, me, "resource.expiring")
+    assert datetime.fromisoformat(told["lease_until"]) == lease
+    resource_id = client.get("/v1/resources").json()[0]["id"]
+    kept = client.post(f"/v1/resources/{resource_id}/keep").json()
+    new_lease = datetime.fromisoformat(kept["lease_until"])
+    assert timedelta(days=6, hours=23) < new_lease - datetime.now(UTC) <= timedelta(days=7)
+    tick(services, new_lease - timedelta(hours=23))
+    assert len(events(app_engine, me, "resource.expiring")) == 2
 
 
 def test_what_expires_is_deleted_and_its_room_freed(
@@ -109,6 +131,25 @@ def test_a_creation_that_never_finished_is_cleaned_up(
     [resource] = client.get("/v1/resources").json()
     assert resource["status"] == "FAILED" and fake.azure_id(spec) not in fake.running
     assert mine(client, agent, asked["request_id"])["status"] == "EXPIRED"
+
+
+def test_the_morning_summary_comes_once_after_eight(
+    client: TestClient, owner: SoftPasskey, services: Services, app_engine: Engine
+) -> None:
+    agent = claude(client)
+    running(client, services, agent, unique("overnight"))
+    ask(client, agent, "database", "S0")
+    ask(client, agent, "gpu", "NC4as_T4_v3")
+    eight = next_morning(datetime.now(UTC))
+    me = client.get("/v1/me").json()["id"]
+    tick(services, eight - timedelta(minutes=1))
+    assert events(app_engine, me, "summary") == []
+    tick(services, eight)
+    tick(services, eight + timedelta(minutes=30))
+    [summary] = events(app_engine, me, "summary")
+    assert summary["date"] == str(eight.astimezone(DUBLIN).date())
+    assert (summary["created"], summary["asked"], summary["refused"], summary["released"]) == (1, 1, 1, 0)
+    assert summary["spent_cents"] > 0
 
 
 def test_only_one_replica_runs_a_pass(

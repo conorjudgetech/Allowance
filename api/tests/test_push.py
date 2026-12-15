@@ -3,23 +3,27 @@ import os
 import uuid
 from collections.abc import Iterator
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
+import anyio
 import http_ece
 import pytest
+from allowance_rules import DUBLIN
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi.testclient import TestClient
 from py_vapid import Vapid
 from sqlalchemy import Engine, text
 
+from app import loop
 from app.config import Settings
 from app.main import create_app
 from app.service import Services
 from tests.authenticator import b64
 from tests.conftest import sign_up, with_fakes
-from tests.helpers import ask, claude, settle, unique
+from tests.helpers import ask, claude, mine, next_morning, settle, unique
 
 
 class PushService:
@@ -116,6 +120,37 @@ def test_a_loop_is_pushed(phone: Phone) -> None:
         "body": "Claude Code asked for the same database 3 times in 1 minute. It looks stuck, so it's paused.",
         "url": "/agents",
     }
+
+
+def test_the_day_before_it_expires_and_the_morning_summary(phone: Phone) -> None:
+    client, service, _, services = phone
+    sign_up(client)
+    key, auth, subscription = subscribe(client)
+    agent = claude(client)
+    name = unique("tomorrow")
+    asked = ask(client, agent, "database", "Basic", name=name).json()
+    settle(services)
+    resource = mine(client, agent, asked["request_id"])["resource"]
+    lease = datetime.fromisoformat(resource["lease_until"])
+    anyio.run(loop.tick, services, lease - timedelta(hours=20))
+    anyio.run(loop.tick, services, lease - timedelta(hours=19))
+
+    def pushed(url: str) -> list[dict[str, Any]]:
+        said = [read(s, key, auth) for s in service.sent if s[0] == subscription["endpoint"]]
+        return [m for m in said if m["url"] == url]
+
+    [reminder] = pushed("/resources")
+    when = lease.astimezone(DUBLIN)
+    assert reminder == {
+        "title": f"agt-{name} expires tomorrow",
+        "body": f"Deleted on {when:%a %d %b} at {when:%H:%M} unless you keep it.",
+        "url": "/resources",
+        "request_id": asked["request_id"],
+    }
+    anyio.run(loop.tick, services, next_morning(datetime.now(UTC)))
+    summary = pushed("/")[-1]
+    assert summary["title"] == "Daily summary"
+    assert summary["body"].startswith("1 created, 0 needed approval, 0 refused, 0 deleted, €")
 
 
 def test_a_subscription_the_push_service_has_forgotten_is_deleted(phone: Phone, owner_engine: Engine) -> None:
