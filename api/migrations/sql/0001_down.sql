@@ -1,1 +1,1 @@
-DROP TABLE IF EXISTS challenges, sessions, passkeys, owners CASCADE;
+DROP TABLE IF EXISTS events, agents, challenges, sessions, passkeys, owners CASCADE;

@@ -35,6 +35,40 @@ CREATE TABLE challenges (
     display_name text,
     expires_at   timestamptz NOT NULL
 );
-GRANT SELECT, INSERT, UPDATE ON owners TO allowance_app;
+
+CREATE TABLE agents (
+    id                       uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    owner_id                 uuid NOT NULL REFERENCES owners,
+    name                     text NOT NULL CHECK (length(name) BETWEEN 1 AND 40),
+    token_hash               bytea CHECK (length(token_hash) = 32),
+    monthly_limit_cents      bigint NOT NULL,
+    per_resource_limit_cents bigint NOT NULL,
+    ask_above_cents          bigint NOT NULL,
+    kinds                    text[] NOT NULL DEFAULT '{}' CHECK (kinds <@ ARRAY['server', 'database', 'gpu']),
+    max_per_hour             integer NOT NULL DEFAULT 10 CHECK (max_per_hour BETWEEN 0 AND 1000),
+    lease_days               integer NOT NULL DEFAULT 7 CHECK (lease_days BETWEEN 1 AND 90),
+    paused_at                timestamptz,
+    paused_reason            text CHECK (length(paused_reason) <= 500),
+    created_at               timestamptz NOT NULL DEFAULT now(),
+    archived_at              timestamptz,
+    UNIQUE (owner_id, id),
+    CONSTRAINT agents_limits CHECK (0 <= ask_above_cents AND ask_above_cents <= per_resource_limit_cents
+        AND per_resource_limit_cents <= monthly_limit_cents AND monthly_limit_cents <= 100000),
+    CONSTRAINT agents_paused CHECK ((paused_at IS NULL) = (paused_reason IS NULL))
+);
+CREATE UNIQUE INDEX agents_live_token ON agents (token_hash) WHERE archived_at IS NULL;
+CREATE UNIQUE INDEX agents_live_name ON agents (owner_id, name) WHERE archived_at IS NULL;
+
+CREATE TABLE events (
+    id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    owner_id   uuid NOT NULL REFERENCES owners,
+    kind       text NOT NULL,
+    request_id uuid,
+    payload    jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(payload) = 'object'),
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX events_owner_kind ON events (owner_id, kind);
+GRANT SELECT, INSERT, UPDATE ON owners, agents TO allowance_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON passkeys, sessions, challenges TO allowance_app;
+GRANT SELECT, INSERT ON events TO allowance_app;
 GRANT SELECT ON alembic_version TO allowance_app;

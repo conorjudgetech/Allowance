@@ -1,0 +1,40 @@
+from allowance_rules import AgentPolicy, Policy
+from fastapi.testclient import TestClient
+
+from tests.authenticator import SoftPasskey
+from tests.conftest import step_up
+from tests.helpers import RULES
+
+
+def test_adding_an_agent_needs_face_id_and_gives_no_key_yet(client: TestClient, owner: SoftPasskey) -> None:
+    r = client.post("/v1/agents", json={"name": "Claude Code", "rules": RULES})
+    assert (r.status_code, r.json()["code"]) == (403, "STEP_UP_REQUIRED")
+    assert client.get("/v1/agents").json() == []
+    r = client.post("/v1/agents", json={"name": "Claude Code", "rules": RULES, "assertion": step_up(client)})
+    assert r.status_code == 201
+    agent = r.json()
+    assert r.headers["location"] == f"/v1/agents/{agent['id']}"
+    assert set(agent) == {"id", "name", "paused", "paused_reason", "rules", "created_at"}
+    assert (agent["name"], agent["paused"], agent["paused_reason"], agent["rules"]) == (
+        "Claude Code",
+        False,
+        None,
+        RULES,
+    )
+    assert client.get("/v1/agents").json() == [agent] and client.get(f"/v1/agents/{agent['id']}").json() == agent
+
+
+def test_three_validation_layers(client: TestClient, owner: SoftPasskey) -> None:
+    assertion = step_up(client)
+    r = client.post(
+        "/v1/agents", json={"name": "A", "rules": {**RULES, "monthly_limit_cents": -1}, "assertion": assertion}
+    )
+    assert (r.status_code, r.json()["code"]) == (422, "INVALID_INPUT")
+    r = client.post("/v1/agents", json={"name": "A", "rules": {**RULES, "kinds": ["vm"]}, "assertion": assertion})
+    assert (r.status_code, r.json()["code"]) == (422, "INVALID_INPUT")
+    loose = {**RULES, "ask_above_cents": 3000}
+    r = client.post("/v1/agents", json={"name": "A", "rules": loose, "assertion": assertion})
+    assert (r.status_code, r.json()["code"]) == (422, "INVALID_RULES")
+    agent = AgentPolicy("A", "A", 5000, 2000, 3000, frozenset({"server", "database"}))
+    assert r.json()["errors"] == Policy(10_000, (agent,)).validate()
+    assert client.get("/v1/agents").json() == []

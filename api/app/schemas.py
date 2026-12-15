@@ -4,8 +4,10 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+Cents = Annotated[int, Field(ge=0, le=100_000, description="Whole euro cents, from €0 to €1,000.")]
 Name = Annotated[str, Field(min_length=1, max_length=40, pattern=r"\S")]
 WebAuthnJSON = Annotated[dict[str, Any], Field(description="A WebAuthn object as JSON (base64url for bytes).")]
+Kind = Literal["server", "database", "gpu"]
 
 
 class In(BaseModel):
@@ -45,6 +47,30 @@ class Me(BaseModel):
     display_name: str
     created_at: datetime
     passkeys: list[Passkey]
+
+
+class Rules(BaseModel):
+    monthly_limit_cents: Cents = Field(description="Everything it runs and waits for together, in cents a month.")
+    per_resource_limit_cents: Cents = Field(description="The most for any one thing, in cents a month.")
+    ask_above_cents: Cents = Field(description="Above this a month, the owner must approve.")
+    kinds: list[Kind] = Field(max_length=3, description="What it may ask for.")
+    lease_days: int = Field(7, ge=1, le=90, description="Resources are deleted after this many days, unless kept.")
+    max_per_hour: int = Field(10, ge=0, le=1000, description="Requests an hour, whatever the outcome.")
+
+
+class Agent(BaseModel):
+    id: UUID
+    name: str
+    paused: bool
+    paused_reason: str | None
+    rules: Rules
+    created_at: datetime
+
+
+class AgentIn(In):
+    name: Name
+    rules: Rules
+    assertion: WebAuthnJSON | None = Field(None, description="Required: a passkey check.")
 
 
 class Health(BaseModel):

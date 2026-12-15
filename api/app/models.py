@@ -2,7 +2,18 @@ from datetime import datetime
 from typing import Any, ClassVar
 from uuid import UUID
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, LargeBinary, Text, text
+from sqlalchemy import (
+    BigInteger,
+    DateTime,
+    ForeignKey,
+    Identity,
+    Index,
+    Integer,
+    LargeBinary,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -65,3 +76,37 @@ class Challenge(Base):
     terms: Mapped[bytes | None]
     display_name: Mapped[str | None]
     expires_at: Mapped[datetime]
+
+
+class Agent(Base):
+    __tablename__ = "agents"
+    __table_args__ = (
+        UniqueConstraint("owner_id", "id"),
+        Index("agents_live_token", "token_hash", unique=True, postgresql_where=text("archived_at IS NULL")),
+        Index("agents_live_name", "owner_id", "name", unique=True, postgresql_where=text("archived_at IS NULL")),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, server_default=UUID_DEFAULT)
+    owner_id: Mapped[UUID] = mapped_column(ForeignKey("owners.id"))
+    name: Mapped[str]
+    token_hash: Mapped[bytes | None]
+    monthly_limit_cents: Mapped[int]
+    per_resource_limit_cents: Mapped[int]
+    ask_above_cents: Mapped[int]
+    kinds: Mapped[list[str]] = mapped_column(server_default="{}")
+    max_per_hour: Mapped[int] = mapped_column(Integer, server_default="10")
+    lease_days: Mapped[int] = mapped_column(Integer, server_default="7")
+    paused_at: Mapped[datetime | None]
+    paused_reason: Mapped[str | None]
+    created_at: Mapped[datetime] = mapped_column(server_default=NOW)
+    archived_at: Mapped[datetime | None]
+
+
+class Event(Base):
+    __tablename__ = "events"
+    __table_args__ = (Index("events_owner_kind", "owner_id", "kind"),)
+    id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
+    owner_id: Mapped[UUID] = mapped_column(ForeignKey("owners.id"))
+    kind: Mapped[str]
+    request_id: Mapped[UUID | None]
+    payload: Mapped[dict[str, Any]] = mapped_column(server_default="{}")
+    created_at: Mapped[datetime] = mapped_column(server_default=NOW)

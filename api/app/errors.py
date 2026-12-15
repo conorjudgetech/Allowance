@@ -32,6 +32,10 @@ class Refusal(Exception):
         return Problem(code=self.code, message=self.message, errors=self.errors).model_dump()
 
 
+def not_found(what: str) -> Refusal:
+    return Refusal(404, "NOT_FOUND", f"{what[:1].upper()}{what[1:]} not found.")
+
+
 def refused_by_database(exc: Exception) -> str | None:
     orig = getattr(exc, "orig", None)
     state, words = getattr(orig, "sqlstate", None) or "", getattr(getattr(orig, "diag", None), "message_primary", "")
