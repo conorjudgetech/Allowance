@@ -1,0 +1,9 @@
+dist
+coverage
+playwright-report
+test-results
+screenshots
+package-lock.json
+public/mockServiceWorker.js
+*.css
+*.md
