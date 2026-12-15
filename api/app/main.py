@@ -22,7 +22,7 @@ from .db import make_engine
 from .errors import ERRORS, Refusal, refused_by_database
 from .events import Hub
 from .prices import AzurePrices, PriceList
-from .provision import FakeProvisioner, Provisioner
+from .provision import AzureProvisioner, FakeProvisioner, Provisioner
 from .routers import agent_api, agents, auth, misc, owner, requests, resources
 from .schemas import Problem
 from .service import Services
@@ -45,7 +45,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     engine = make_engine(settings.sqlalchemy_url, settings.db_pool_size, settings.db_max_overflow)
     sessions = sessionmaker(engine, expire_on_commit=False)
-    provisioner: Provisioner = FakeProvisioner(delay=2.0)
+    provisioner: Provisioner = (
+        AzureProvisioner(settings) if settings.provisioner == "azure" else FakeProvisioner(delay=2.0)
+    )
     services = Services(
         settings=settings,
         engine=engine,

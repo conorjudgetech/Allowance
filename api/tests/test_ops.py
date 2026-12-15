@@ -37,6 +37,21 @@ def test_version_names_the_commit_the_image_and_the_rules_library(client: TestCl
     }
 
 
+def test_bad_settings_refuse_to_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("DATABASE_URL", "WEB_ORIGIN", "RP_ID", "DEVELOPMENT", "PROVISIONER"):
+        monkeypatch.delenv(name, raising=False)
+    with pytest.raises(SystemExit, match="DATABASE_URL, WEB_ORIGIN, RP_ID"):
+        Settings.from_env()
+    monkeypatch.setenv("DEVELOPMENT", "true")
+    assert Settings.from_env().rp_id == "localhost"
+    monkeypatch.setenv("PROVISIONER", "aws")
+    with pytest.raises(SystemExit, match="PROVISIONER must be fake or azure"):
+        Settings.from_env()
+    monkeypatch.setenv("PROVISIONER", "azure")
+    with pytest.raises(SystemExit, match="AZURE_SUBSCRIPTION_ID, SQL_SERVER_NAME"):
+        Settings.from_env()
+
+
 def test_logs_are_plain_and_short(app_engine: Engine, caplog: pytest.LogCaptureFixture) -> None:
     root = logging.getLogger()
     saved = root.handlers[:], root.level

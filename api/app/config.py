@@ -2,6 +2,7 @@ import os
 from dataclasses import dataclass, field, fields
 
 REQUIRED = ("database_url", "web_origin", "rp_id")
+FOR_AZURE = ("azure_subscription_id", "sql_server_name")
 
 
 def sqlalchemy_url(url: str) -> str:
@@ -16,7 +17,11 @@ class Settings:
     rp_id: str = "localhost"
     public_api_url: str = "http://localhost:8000"
     provisioner: str = "fake"
+    azure_subscription_id: str = ""
+    azure_client_id: str = ""
+    agent_resource_group: str = "rg-allowance-agents"
     agent_region: str = "northeurope"
+    sql_server_name: str = ""
     credit_cents: int = 13_000
     db_pool_size: int = 3
     db_max_overflow: int = 2
@@ -37,6 +42,8 @@ class Settings:
         settings = cls(**values)  # type: ignore[arg-type]
         if settings.provisioner not in ("fake", "azure"):
             raise SystemExit(f"PROVISIONER must be fake or azure, not {settings.provisioner}: refusing to start.")
+        if settings.provisioner == "azure" and (missing := [n.upper() for n in FOR_AZURE if not getattr(settings, n)]):
+            raise SystemExit(f"PROVISIONER=azure needs {', '.join(missing)}: refusing to start.")
         return settings
 
     @property

@@ -1,8 +1,18 @@
+import asyncio
 from dataclasses import dataclass
 from typing import Protocol
 from uuid import UUID
 
 import anyio
+from azure.core.exceptions import AzureError, ResourceNotFoundError
+from azure.identity import DefaultAzureCredential
+from azure.mgmt.sql import SqlManagementClient
+from azure.mgmt.sql.models import Database, Sku
+from azure.mgmt.web import WebSiteManagementClient
+from azure.mgmt.web.models import AppServicePlan, AppServicePlanProperties, SkuDescription
+
+from . import catalogue
+from .config import Settings
 
 NO_GPU = "GPU machines cannot be created."
 
@@ -77,3 +87,60 @@ class FakeProvisioner:
         self.place.parse(azure_id)
         await anyio.sleep(self.delay)
         self.running.pop(azure_id, None)
+
+
+# See also: https://learn.microsoft.com/en-us/azure/developer/python/sdk/examples/azure-sdk-example-web-app
+class AzureProvisioner:
+    def __init__(self, settings: Settings) -> None:
+        credential = DefaultAzureCredential(managed_identity_client_id=settings.azure_client_id or None)
+        self.web = WebSiteManagementClient(credential, settings.azure_subscription_id)
+        self.sql = SqlManagementClient(credential, settings.azure_subscription_id)
+        self.group, self.sql_server = settings.agent_resource_group, settings.sql_server_name
+        self.place = Place(settings.azure_subscription_id, self.group, self.sql_server)
+
+    def azure_id(self, spec: Spec) -> str:
+        return self.place.azure_id(spec)
+
+    async def create(self, spec: Spec) -> str:
+        if spec.kind == "gpu":
+            raise ProvisionError(NO_GPU)
+        item = catalogue.find(spec.kind, spec.size)
+        if item is None:
+            raise ProvisionError(f"Unknown {spec.kind} size {spec.size}.")
+        tags = {"created-by": "allowance", "allowance-request": str(spec.request_id)}
+        try:
+            if spec.kind == "server":
+                plan = AppServicePlan(
+                    location=spec.region,
+                    sku=SkuDescription(name=spec.size, tier=item.tier, capacity=1),
+                    properties=AppServicePlanProperties(reserved=True),
+                    kind="linux",
+                    tags=tags,
+                )
+                await asyncio.to_thread(
+                    lambda: self.web.app_service_plans.begin_create_or_update(self.group, spec.name, plan).result()
+                )
+            else:
+                database = Database(location=spec.region, sku=Sku(name=spec.size, tier=item.tier), tags=tags)
+                await asyncio.to_thread(
+                    lambda: self.sql.databases.begin_create_or_update(
+                        self.group, self.sql_server, spec.name, database
+                    ).result()
+                )
+        except AzureError as e:
+            raise ProvisionError(f"Azure could not create {spec.name}: {e}") from e
+        return self.azure_id(spec)
+
+    async def delete(self, azure_id: str) -> None:
+        kind, name = self.place.parse(azure_id)
+        try:
+            if kind == "server":
+                await asyncio.to_thread(self.web.app_service_plans.delete, self.group, name)
+            else:
+                await asyncio.to_thread(
+                    lambda: self.sql.databases.begin_delete(self.group, self.sql_server, name).result()
+                )
+        except ResourceNotFoundError:
+            return
+        except AzureError as e:
+            raise ProvisionError(f"Azure could not delete {name}: {e}") from e
