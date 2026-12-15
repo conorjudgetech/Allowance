@@ -1,11 +1,31 @@
-import allowance_rules
-from fastapi.testclient import TestClient
+import asyncio
+import logging
 
+import allowance_rules
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine, text
+from sqlalchemy.exc import DBAPIError
+
+from app import main
+from app.config import Settings
+from app.main import create_app
 from tests.conftest import COMMIT
 
 
 def test_healthy(client: TestClient) -> None:
     assert client.get("/healthz").json() == {"status": "ok"}
+
+
+def test_ready_when_the_database_answers_and_is_at_head(client: TestClient) -> None:
+    assert client.get("/readyz").json() == {"status": "ok", "migration": "0001"}
+
+
+def test_not_ready_without_a_database() -> None:
+    app = create_app(Settings(database_url="postgresql+psycopg://nobody@127.0.0.1:9/none"))
+    with TestClient(app) as c:
+        r = c.get("/readyz")
+    assert (r.status_code, r.json()["code"]) == (503, "NOT_READY")
 
 
 def test_version_names_the_commit_the_image_and_the_rules_library(client: TestClient) -> None:
@@ -15,3 +35,24 @@ def test_version_names_the_commit_the_image_and_the_rules_library(client: TestCl
         "commit": COMMIT,
         "image": f"sha-{COMMIT[:7]}",
     }
+
+
+def test_logs_are_plain_and_short(app_engine: Engine, caplog: pytest.LogCaptureFixture) -> None:
+    root = logging.getLogger()
+    saved = root.handlers[:], root.level
+    root.handlers, root.level = [], logging.NOTSET
+    try:
+        create_app(Settings(database_url="postgresql+psycopg://nobody@127.0.0.1:9/none"))
+        handlers, level = [type(h) for h in root.handlers], root.level
+    finally:
+        root.handlers, root.level = saved
+    assert (handlers, level) == ([logging.StreamHandler], logging.WARNING)
+    with app_engine.connect() as c:
+        try:
+            c.execute(text("SET LOCAL statement_timeout = 1; SELECT pg_sleep(1)"))
+        except DBAPIError as e:
+            error = e
+    with caplog.at_level(logging.WARNING, logger="allowance"):
+        assert asyncio.run(main._database(None, error)).status_code == 500  # type: ignore[arg-type]
+    [record] = caplog.records
+    assert "57014" in record.getMessage() and record.exc_info is None and len(record.getMessage()) < 300

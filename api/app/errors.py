@@ -30,3 +30,11 @@ class Refusal(Exception):
 
     def problem(self) -> dict[str, Any]:
         return Problem(code=self.code, message=self.message, errors=self.errors).model_dump()
+
+
+def refused_by_database(exc: Exception) -> str | None:
+    orig = getattr(exc, "orig", None)
+    state, words = getattr(orig, "sqlstate", None) or "", getattr(getattr(orig, "diag", None), "message_primary", "")
+    if state.startswith(("AL", "23")):
+        return str(words or orig)
+    return None

@@ -13,6 +13,11 @@ class Health(BaseModel):
     status: Literal["ok"]
 
 
+class Ready(BaseModel):
+    status: Literal["ok"]
+    migration: str
+
+
 class Version(BaseModel):
     api: str
     allowance_rules: str

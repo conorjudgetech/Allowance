@@ -1,21 +1,27 @@
 import logging
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import DataError, DBAPIError
 from sqlalchemy.orm import sessionmaker
 from starlette.exceptions import HTTPException
 
 from . import __version__
 from .config import Settings
 from .db import make_engine
-from .errors import ERRORS, Refusal
+from .errors import ERRORS, Refusal, refused_by_database
 from .routers import misc
 from .schemas import Problem
 from .service import Services
+
+ALEMBIC_INI = str(Path(__file__).parents[1] / "alembic.ini")
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -26,6 +32,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="Allowance API", version=__version__, responses=ERRORS)
     app.state.services = services
     plain_logs()
+    app.state.migration_head = ScriptDirectory.from_config(Config(ALEMBIC_INI)).get_current_head()
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[settings.web_origin],
@@ -38,6 +45,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_exception_handler(Refusal, _refusal)
     app.add_exception_handler(RequestValidationError, _invalid)
     app.add_exception_handler(HTTPException, _http)
+    app.add_exception_handler(DBAPIError, _database)
     return app
 
 
@@ -72,3 +80,14 @@ async def _http(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, HTTPException)
     code = {400: "BAD_REQUEST", 404: "NOT_FOUND", 405: "METHOD_NOT_ALLOWED"}.get(exc.status_code, "HTTP_ERROR")
     return _json(exc.status_code, Problem(code=code, message=str(exc.detail)).model_dump(), exc.headers)
+
+
+async def _database(request: Request, exc: Exception) -> JSONResponse:
+    if (words := refused_by_database(exc)) is not None:
+        return _json(409, Problem(code="REFUSED_BY_DATABASE", message=words).model_dump())
+    orig = getattr(exc, "orig", None)
+    state, said = getattr(orig, "sqlstate", None) or "", getattr(getattr(orig, "diag", None), "message_primary", "")
+    if isinstance(exc, DataError):
+        return _json(422, Problem(code="INVALID_INPUT", message=said or str(orig)).model_dump())
+    logging.getLogger("allowance").error("database error %s: %s", state or type(orig).__name__, said or "-")
+    return _json(500, Problem(code="INTERNAL", message="Internal error.").model_dump())
