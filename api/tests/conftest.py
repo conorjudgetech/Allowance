@@ -4,10 +4,13 @@ import shutil
 import socket
 import subprocess
 import tempfile
+import threading
 from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import anyio
 import psycopg
 import pytest
 from alembic import command
@@ -20,6 +23,7 @@ from sqlalchemy.engine import make_url
 from app.config import Settings
 from app.main import create_app
 from app.prices import AzurePrices, PriceList
+from app.provision import FakeProvisioner, Spec
 from app.service import Services
 from tests.authenticator import ORIGIN, SoftPasskey
 from tests.azure_prices import FakePriceList
@@ -128,6 +132,7 @@ def settings(database: dict[str, str]) -> Settings:
 
 def with_fakes(app: FastAPI, azure: FakePriceList | None = None) -> FastAPI:
     s: Services = app.state.services
+    s.provisioner = FakeProvisioner()
     s.prices = PriceList(s.sessions, AzurePrices((azure or FakePriceList()).client(), s.settings.agent_region))
     return app
 
@@ -153,6 +158,35 @@ def client(session_client: TestClient) -> TestClient:
 def services(app: FastAPI) -> Services:
     s: Services = app.state.services
     return s
+
+
+@pytest.fixture
+def fake(services: Services) -> FakeProvisioner:
+    assert isinstance(services.provisioner, FakeProvisioner)
+    return services.provisioner
+
+
+@dataclass
+class Hold:
+    started: threading.Event
+    gate: threading.Event
+
+    def release(self) -> None:
+        self.gate.set()
+
+
+@pytest.fixture
+def hold(fake: FakeProvisioner, monkeypatch: pytest.MonkeyPatch) -> Iterator[Hold]:
+    held_azure, create = Hold(threading.Event(), threading.Event()), fake.create
+
+    async def held(spec: Spec) -> str:
+        held_azure.started.set()
+        await anyio.to_thread.run_sync(lambda: held_azure.gate.wait(10))
+        return await create(spec)
+
+    monkeypatch.setattr(fake, "create", held)
+    yield held_azure
+    held_azure.release()
 
 
 def sign_up(client: TestClient, name: str = "Conor") -> SoftPasskey:

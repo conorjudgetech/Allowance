@@ -15,6 +15,7 @@ class Settings:
     web_origin: str = "http://localhost:5173"
     rp_id: str = "localhost"
     public_api_url: str = "http://localhost:8000"
+    provisioner: str = "fake"
     agent_region: str = "northeurope"
     credit_cents: int = 13_000
     db_pool_size: int = 3
@@ -34,6 +35,8 @@ class Settings:
         if missing := [name.upper() for name in REQUIRED if name not in values and not values.get("development")]:
             raise SystemExit(f"Not set: {', '.join(missing)}. Set them, or DEVELOPMENT=true: refusing to start.")
         settings = cls(**values)  # type: ignore[arg-type]
+        if settings.provisioner not in ("fake", "azure"):
+            raise SystemExit(f"PROVISIONER must be fake or azure, not {settings.provisioner}: refusing to start.")
         return settings
 
     @property

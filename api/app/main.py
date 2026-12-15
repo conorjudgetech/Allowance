@@ -22,9 +22,11 @@ from .db import make_engine
 from .errors import ERRORS, Refusal, refused_by_database
 from .events import Hub
 from .prices import AzurePrices, PriceList
+from .provision import FakeProvisioner, Provisioner
 from .routers import agent_api, agents, auth, misc, owner, requests, resources
 from .schemas import Problem
 from .service import Services
+from .tasks import Tasks
 
 ALEMBIC_INI = str(Path(__file__).parents[1] / "alembic.ini")
 
@@ -33,6 +35,7 @@ ALEMBIC_INI = str(Path(__file__).parents[1] / "alembic.ini")
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     s: Services = app.state.services
     async with anyio.create_task_group() as group:
+        s.tasks.run_in(group)
         group.start_soon(s.hub.run)
         yield
         group.cancel_scope.cancel()
@@ -42,12 +45,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     engine = make_engine(settings.sqlalchemy_url, settings.db_pool_size, settings.db_max_overflow)
     sessions = sessionmaker(engine, expire_on_commit=False)
+    provisioner: Provisioner = FakeProvisioner(delay=2.0)
     services = Services(
         settings=settings,
         engine=engine,
         sessions=sessions,
         hub=Hub(settings.sqlalchemy_url),
         prices=PriceList(sessions, AzurePrices(httpx.AsyncClient(timeout=10), settings.agent_region)),
+        provisioner=provisioner,
+        tasks=Tasks(),
     )
     app = FastAPI(title="Allowance API", version=__version__, responses=ERRORS, lifespan=lifespan)
     app.state.services = services

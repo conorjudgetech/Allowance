@@ -1,8 +1,11 @@
+from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
+from allowance_rules import AgentPolicy, Policy, Request, State, decide
 from fastapi.testclient import TestClient
 
+from app.service import Services
 from tests.authenticator import SoftPasskey
 from tests.conftest import step_up
 
@@ -59,5 +62,17 @@ def approve(client: TestClient, request_id: str, size: str | None = None, key: S
     return client.post(f"/v1/requests/{request_id}/approval", json=body)
 
 
+def settle(services: Services) -> None:
+    assert services.tasks.idle(10), "background work did not finish"
+
+
 def mine(client: TestClient, agent: dict[str, str], request_id: str) -> dict[str, Any]:
     return dict(client.get(f"/v1/agent/requests/{request_id}", headers=agent).json())
+
+
+def library_says(**ask: Any) -> list[str]:
+    frozen, kind, size, cents = ask.get("frozen", False), ask["kind"], ask["size"], ask["cents"]
+    agent = AgentPolicy("claude", "Claude Code", 5000, 2000, 1000, frozenset({"server", "database"}))
+    request = Request("claude", kind, size, "northeurope", "agt-x", cents, "k")
+    now = datetime.now(UTC)
+    return [r.message for r in decide(Policy(10_000, (agent,)), State(frozen=frozen), request, now).reasons]

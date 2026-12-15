@@ -1,9 +1,65 @@
+from datetime import UTC, datetime, timedelta
+
+from allowance_rules import DUBLIN
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
+from app.provision import FakeProvisioner
+from app.service import Services
 from tests.authenticator import SoftPasskey
 from tests.conftest import sign_up
-from tests.helpers import approve, ask, bearer, claude, make_agent, mine
+from tests.helpers import approve, ask, bearer, claude, make_agent, mine, settle, unique
+
+
+def test_a_database_over_the_ask_line_waits_for_your_yes(
+    client: TestClient, owner: SoftPasskey, services: Services
+) -> None:
+    agent = claude(client)
+    asked = ask(client, agent, "database", "S0", reason="Staging database for the API tests.").json()
+    assert (asked["outcome"], asked["status"], asked["monthly_cents"]) == ("ASK", "PENDING", 1380)
+    assert asked["reasons"][0]["code"] == "ASK_ABOVE"
+    slip = client.get(f"/v1/requests/{asked['request_id']}/context").json()
+    assert slip["request"]["reason"] == "Staging database for the API tests."
+    assert (slip["per_day_cents"], slip["room_left_cents"], slip["share_of_room_pct"], slip["lease_days"]) == (
+        45,
+        5000,
+        28,
+        7,
+    )
+    assert slip["cheaper"] == {
+        "size": "Basic",
+        "size_label": "Small database",
+        "monthly_cents": 450,
+        "per_day_cents": 15,
+    }
+    assert slip["expires_on"] == str((datetime.now(UTC) + timedelta(days=7)).astimezone(DUBLIN).date())
+    r = approve(client, asked["request_id"])
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "APPROVED"
+    settle(services)
+    done = mine(client, agent, asked["request_id"])
+    assert (done["status"], done["resource"]["size"], done["resource"]["monthly_cents"]) == ("CREATED", "S0", 1380)
+
+
+def test_approve_the_smaller_one(client: TestClient, owner: SoftPasskey, services: Services) -> None:
+    agent = claude(client)
+    asked = ask(client, agent, "database", "S0", name=unique("staging")).json()
+    options = client.post(f"/v1/requests/{asked['request_id']}/approval/options").json()
+    assert [(c["size"], c["monthly_cents"]) for c in options["terms"]["choices"]] == [("S0", 1380), ("Basic", 450)]
+    r = approve(client, asked["request_id"], size="Basic")
+    assert r.status_code == 200, r.text
+    settle(services)
+    done = mine(client, agent, asked["request_id"])
+    assert (done["status"], done["size"], done["monthly_cents"]) == ("CREATED", "S0", 1380)
+    assert (done["resource"]["size"], done["resource"]["monthly_cents"]) == ("Basic", 450)
+    note = done["reasons"][-1]
+    assert note == {
+        "code": "APPROVED_SMALLER",
+        "message": "Approved as Small database (Basic) at €4.50 a month instead of S0.",
+    }
+    assert client.get(f"/v1/requests/{asked['request_id']}").json()["reasons"][-1] == note
+    price = client.post("/v1/agent/price", json={"kind": "server", "size": "B1"}, headers=agent).json()
+    assert price["room_left_cents"] == 5000 - 450
 
 
 def test_only_the_sizes_signed_for_can_be_approved(client: TestClient, owner: SoftPasskey) -> None:
@@ -60,6 +116,23 @@ def test_one_agent_cannot_see_another_agents_requests(client: TestClient, owner:
     asked = ask(client, claude_key, "database", "S0").json()
     assert client.get(f"/v1/agent/requests/{asked['request_id']}", headers=codex_key).status_code == 404
     assert client.get("/v1/agent/requests/not-a-uuid", headers=codex_key).status_code == 422
+
+
+def test_a_name_already_running_fails_without_touching_it(
+    client: TestClient, owner: SoftPasskey, services: Services, fake: FakeProvisioner
+) -> None:
+    agent, shared = claude(client), unique("shared")
+    first = ask(client, agent, "database", "Basic", name=shared).json()
+    settle(services)
+    second = ask(client, agent, "database", "S0", name=shared).json()
+    assert second["status"] == "PENDING"
+    approve(client, second["request_id"])
+    settle(services)
+    failed = mine(client, agent, second["request_id"])
+    assert failed["status"] == "FAILED" and failed["resource"] is None
+    assert failed["reasons"][-1] == {"code": "CREATE_FAILED", "message": f"agt-{shared} is already in use."}
+    kept = mine(client, agent, first["request_id"])["resource"]
+    assert (kept["status"], fake.running[kept["azure_id"]].size) == ("RUNNING", "Basic")
 
 
 def test_an_approval_signed_for_another_request_or_replayed_is_refused(client: TestClient, owner: SoftPasskey) -> None:

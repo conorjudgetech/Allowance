@@ -152,6 +152,18 @@ CREATE TABLE events (
 );
 CREATE INDEX events_owner_kind ON events (owner_id, kind);
 
+CREATE FUNCTION resources_follow() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+    IF NEW.status = 'RUNNING' THEN
+        UPDATE requests SET status = 'CREATED' WHERE id = NEW.request_id;
+    ELSIF NEW.status = 'RELEASED' THEN
+        UPDATE requests SET status = 'RELEASED' WHERE id = NEW.request_id;
+    END IF;
+    RETURN NULL;
+END $$;
+CREATE TRIGGER trg_resources_follow AFTER UPDATE ON resources FOR EACH ROW
+    WHEN (NEW.status IS DISTINCT FROM OLD.status) EXECUTE FUNCTION resources_follow();
+
 CREATE FUNCTION events_notify() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     PERFORM pg_notify('allowance', json_build_object('id', NEW.id, 'owner_id', NEW.owner_id, 'kind', NEW.kind,

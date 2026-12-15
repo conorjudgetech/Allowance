@@ -2,6 +2,7 @@ import asyncio
 import contextlib
 import hashlib
 import json
+import logging
 import re
 import secrets
 from collections.abc import Callable
@@ -11,11 +12,12 @@ from typing import Annotated
 from uuid import UUID, uuid4
 
 import anyio
-from allowance_rules import STATUS_FOR, TTL, Approve, Decline, Policy, is_tighter
+from allowance_rules import STATUS_FOR, TTL, Approve, Created, Decline, Policy, is_tighter
 from allowance_rules import Request as Ask
 from fastapi import Depends
 from fastapi import Request as HttpRequest
-from sqlalchemy import Engine, func, select, update
+from sqlalchemy import Engine, exists, func, select, update
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
 from . import catalogue, decisions, money, passkeys, views
@@ -24,9 +26,10 @@ from .auth import digest, new_token
 from .catalogue import Item
 from .config import Settings
 from .decisions import now_utc
-from .errors import Refusal, not_found
+from .errors import Refusal, not_found, refused_by_database
 from .events import Hub, emit
 from .prices import PriceList
+from .provision import Provisioner, ProvisionError, Spec
 from .schemas import (
     AgentIn,
     AgentKey,
@@ -43,7 +46,9 @@ from .schemas import (
     RulesIn,
     Terms,
 )
+from .tasks import Tasks
 
+log = logging.getLogger("allowance")
 FLOOD = 10
 WAIT = 25.0
 NAME = re.compile(r"agt-[a-z0-9-]{1,36}")
@@ -56,6 +61,8 @@ class Services:
     sessions: sessionmaker[Session]
     hub: Hub
     prices: PriceList
+    provisioner: Provisioner
+    tasks: Tasks
 
 
 def get_services(request: HttpRequest) -> Services:
@@ -127,6 +134,11 @@ def owned_agent(db: Session, owner_id: UUID, agent_id: UUID) -> m.Agent:
     if agent is None or agent.owner_id != owner_id or agent.archived_at is not None:
         raise not_found("agent")
     return agent
+
+
+def approved(db: Session, request_id: UUID) -> tuple[str, int]:
+    approval, r = db.get(m.Approval, request_id), db.get_one(m.Request, request_id)
+    return (approval.size, approval.monthly_cents) if approval else (r.size, r.monthly_cents)
 
 
 # See also: https://docs.stripe.com/api/idempotent_requests
@@ -201,6 +213,8 @@ async def ask(s: Services, agent_id: UUID, body: AskIn) -> tuple[m.Request, bool
         return row, False
 
     row, repeat = await in_db(s, write)
+    if not repeat and row.status == "APPROVED":
+        s.tasks.start(create, s, row.id)
     return row, repeat
 
 
@@ -345,6 +359,7 @@ async def approve(s: Services, owner_id: UUID, request_id: UUID, body: ApprovalI
         return r
 
     r = await in_db(s, write)
+    s.tasks.start(create, s, r.id)
     return r
 
 
@@ -358,6 +373,103 @@ def decline(db: Session, owner_id: UUID, request_id: UUID) -> m.Request:
     emit(db, owner.id, "request.declined", r.id, status="DECLINED", kind=r.kind, size=r.size)
     db.commit()
     return r
+
+
+async def create(s: Services, request_id: UUID) -> None:
+    kind, size = await in_db(s, lambda db: (db.get_one(m.Request, request_id).kind, approved(db, request_id)[0]))
+    price = await s.prices.price(item_for(kind, size))
+    try:
+        spec = await in_db(s, lambda db: begin(db, s.provisioner, request_id, price.hourly_micro))
+    except Refusal as no:
+        why = no.message
+        await in_db(s, lambda db: failed(db, request_id, why))
+        return
+    try:
+        await s.provisioner.create(spec)
+        await in_db(s, lambda db: running(db, request_id))
+    except (ProvisionError, Refusal) as e:
+        await undo(s, spec, getattr(e, "message", str(e)))
+
+
+def begin(db: Session, provisioner: Provisioner, request_id: UUID, hourly_micro: int) -> Spec:
+    now = now_utc()
+    r = db.get_one(m.Request, request_id)
+    owner = lock_owner(db, r.owner_id)
+    sweep(db, owner.id, now)
+    db.refresh(r)
+    size, cents = approved(db, r.id)
+    decisions.check(db, owner, Created(str(r.id), r.kind, size, r.region, cents), now)
+    live = select(m.Resource.id).where(m.Resource.name == r.name, m.Resource.status.in_(m.LIVE))
+    if db.scalar(select(exists(live))):
+        raise Refusal(409, "NAME_TAKEN", f"{r.name} is already in use.")
+    spec = Spec(r.kind, size, r.name, r.region, r.id)
+    resource = m.Resource(
+        request_id=r.id,
+        owner_id=r.owner_id,
+        agent_id=r.agent_id,
+        name=r.name,
+        kind=r.kind,
+        size=size,
+        region=r.region,
+        azure_id=provisioner.azure_id(spec),
+        monthly_cents=cents,
+        hourly_micro=hourly_micro,
+        status="CREATING",
+        created_at=now,
+        lease_until=now + timedelta(days=db.get_one(m.Agent, r.agent_id).lease_days),
+    )
+    db.add(resource)
+    flush(db)
+    emit(db, owner.id, "resource.created", r.id, resource_id=resource.id, name=r.name, kind=r.kind, size=size)
+    db.commit()
+    return spec
+
+
+def running(db: Session, request_id: UUID) -> None:
+    now = now_utc()
+    resource = db.scalars(select(m.Resource).where(m.Resource.request_id == request_id)).one()
+    owner = lock_owner(db, resource.owner_id)
+    sweep(db, owner.id, now)
+    created = Created(str(request_id), resource.kind, resource.size, resource.region, resource.monthly_cents)
+    decisions.check(db, owner, created, now)
+    lease = timedelta(days=db.get_one(m.Agent, resource.agent_id).lease_days)
+    resource.status, resource.running_at, resource.lease_until = "RUNNING", now, now + lease
+    flush(db)
+    emit(db, owner.id, "resource.running", request_id, resource_id=resource.id, name=resource.name, status="RUNNING")
+    db.commit()
+
+
+def flush(db: Session) -> None:
+    try:
+        db.flush()
+    except DBAPIError as e:
+        words = refused_by_database(e)
+        if words is None:
+            raise
+        raise Refusal(409, "REFUSED_BY_DATABASE", words) from e
+
+
+async def undo(s: Services, spec: Spec, why: str) -> None:
+    try:
+        await s.provisioner.delete(s.provisioner.azure_id(spec))
+    except ProvisionError as e:
+        log.warning("%s was not deleted after it failed: %s", spec.name, e)
+        return
+    await in_db(s, lambda db: failed(db, spec.request_id, why))
+
+
+def failed(db: Session, request_id: UUID, why: str) -> None:
+    r = db.get_one(m.Request, request_id)
+    owner = lock_owner(db, r.owner_id)
+    db.refresh(r)
+    resource = db.scalars(select(m.Resource).where(m.Resource.request_id == r.id)).one_or_none()
+    if resource is not None and resource.status == "CREATING":
+        resource.status = "FAILED"
+        emit(db, owner.id, "resource.failed", r.id, resource_id=resource.id, name=resource.name, why=why)
+    if r.status == "APPROVED":
+        r.status, r.failure = "FAILED", why[:500]
+        emit(db, owner.id, "request.failed", r.id, status="FAILED", kind=r.kind, size=r.size, why=why)
+    db.commit()
 
 
 def update_owner(db: Session, settings: Settings, owner: m.Owner, body: OwnerUpdate) -> m.Owner:
