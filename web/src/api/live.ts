@@ -1,0 +1,97 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { ApiError } from './client'
+
+interface Entry {
+  load: () => Promise<unknown>
+  data?: unknown
+  error?: ApiError
+  shown: Set<() => void>
+  fresh: boolean
+  busy: boolean
+  again: boolean
+  timer?: ReturnType<typeof setTimeout>
+  since?: number
+}
+const entries = new Map<string, Entry>()
+const [QUIET, MOST] = [250, 1000]
+const clock = () => performance.now()
+
+export function forgetAll() {
+  entries.forEach((e, key) => {
+    clearTimeout(e.timer)
+    if (!e.shown.size) entries.delete(key)
+    else
+      Object.assign(e, {
+        data: undefined,
+        error: undefined,
+        fresh: false,
+        timer: undefined,
+        since: undefined,
+      })
+  })
+}
+
+function loadNow(key: string) {
+  const e = entries.get(key)
+  if (!e) return
+  clearTimeout(e.timer)
+  e.timer = e.since = undefined
+  if (e.busy) return void (e.again = true)
+  e.busy = e.fresh = true
+  e.load()
+    .then(
+      (data) => Object.assign(e, { data, error: undefined }),
+      (error: ApiError) => {
+        if (error.status === 401) forgetAll()
+        e.error = error
+      },
+    )
+    .finally(() => {
+      e.busy = false
+      e.shown.forEach((show) => show())
+      if (!e.again) return
+      e.again = false
+      later(key)
+    })
+}
+
+function later(key: string) {
+  const e = entries.get(key)
+  if (!e) return
+  if (!e.shown.size) return void (e.fresh = false)
+  if (e.busy) return void (e.again = true)
+  const now = clock()
+  e.since ??= now
+  clearTimeout(e.timer)
+  e.timer = setTimeout(() => loadNow(key), Math.max(0, Math.min(QUIET, e.since + MOST - now)))
+}
+
+export function useLive<T>(load: () => Promise<T>, key: string) {
+  const [, redraw] = useState(0)
+  const latest = useRef(load)
+  useLayoutEffect(() => {
+    latest.current = load
+  })
+  useEffect(() => {
+    if (!entries.has(key))
+      entries.set(key, {
+        load: () => latest.current(),
+        shown: new Set(),
+        fresh: false,
+        busy: false,
+        again: false,
+      })
+    const e = entries.get(key)!
+    e.load = () => latest.current()
+    const show = () => redraw((n) => n + 1)
+    e.shown.add(show)
+    if (!e.fresh) loadNow(key)
+    else show()
+    return () => {
+      e.shown.delete(show)
+      if (!e.shown.size) e.fresh = false
+    }
+  }, [key])
+  const e = entries.get(key)
+  return { data: e?.data as T | undefined, error: e?.error }
+}
