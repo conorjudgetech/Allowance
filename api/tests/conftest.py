@@ -233,3 +233,8 @@ def live(settings: Settings) -> Iterator[Live]:
     yield Live(f"http://127.0.0.1:{port}", app)
     server.should_exit = True
     thread.join(5)
+
+
+@pytest.fixture
+def anyio_backend() -> str:
+    return "asyncio"

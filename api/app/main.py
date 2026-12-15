@@ -15,12 +15,14 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import DataError, DBAPIError
 from sqlalchemy.orm import sessionmaker
 from starlette.exceptions import HTTPException
+from starlette.routing import Route
 
 from . import __version__, loop
 from .config import Settings
 from .db import make_engine
 from .errors import ERRORS, Refusal, refused_by_database
 from .events import Hub
+from .mcp_server import BearerAuth, build
 from .prices import AzurePrices, PriceList
 from .provision import AzureProvisioner, FakeProvisioner, Provisioner
 from .push import Push
@@ -30,6 +32,10 @@ from .service import Services
 from .tasks import Tasks
 
 ALEMBIC_INI = str(Path(__file__).parents[1] / "alembic.ini")
+DESCRIPTION = """Spending limits for AI agents on Azure.
+
+Owners sign in with a passkey (session cookie). Agents use a bearer key, here or over MCP at `/mcp`. Stop buttons
+use a device key that can only stop. Errors are a `Problem` with a `code` and a `message`."""
 
 
 @asynccontextmanager
@@ -40,7 +46,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         group.start_soon(s.hub.run)
         if app.state.background_loop:
             group.start_soon(loop.run, s)
-        yield
+        async with app.state.mcp.session_manager.run():
+            yield
         group.cancel_scope.cancel()
 
 
@@ -61,9 +68,16 @@ def create_app(settings: Settings | None = None, *, background_loop: bool = True
         push=Push(settings, sessions),
         tasks=Tasks(),
     )
-    app = FastAPI(title="Allowance API", version=__version__, responses=ERRORS, lifespan=lifespan)
+    app = FastAPI(
+        title="Allowance API", version=__version__, description=DESCRIPTION, responses=ERRORS, lifespan=lifespan
+    )
     app.state.services, app.state.background_loop = services, background_loop
+    app.state.mcp = build(services)
     plain_logs()
+    sdk = app.state.mcp.streamable_http_app(
+        streamable_http_path="/mcp", stateless_http=True, json_response=True, host="0.0.0.0"
+    )
+    app.router.routes.append(Route("/mcp", BearerAuth(sdk, services), methods=["GET", "POST", "DELETE"]))
     app.state.migration_head = ScriptDirectory.from_config(Config(ALEMBIC_INI)).get_current_head()
     app.add_middleware(
         CORSMiddleware,

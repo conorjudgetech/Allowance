@@ -286,6 +286,10 @@ class AgentResource(BaseModel):
     lease_until: datetime
 
 
+class AgentResources(BaseModel):
+    resources: list[AgentResource]
+
+
 class AgentRequest(BaseModel):
     request_id: UUID
     kind: Kind
