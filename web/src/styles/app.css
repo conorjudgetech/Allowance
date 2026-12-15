@@ -122,6 +122,12 @@ ol {
   line-height: 36px;
   overflow-wrap: anywhere;
 }
+.dayname {
+  margin: 24px 4px 8px;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 28px;
+}
 .note {
   margin: 8px 4px 0;
   font-size: 13px;
@@ -140,6 +146,21 @@ ol {
   margin-top: 12px;
   background: var(--card);
   border-radius: 24px;
+}
+.tile {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--tile);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+.tile.small {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
 }
 
 .use {
@@ -201,6 +222,68 @@ ol {
   background: var(--card);
   border-radius: 24px;
   padding: 0 14px;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.row .in {
+  flex: 1;
+  min-width: 0;
+  min-height: 64px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+}
+li:last-child > .row .in,
+.row.last .in {
+  border-bottom: 0;
+}
+.row .what {
+  flex: 1;
+  min-width: 0;
+}
+.row .what p:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.row small {
+  display: block;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ink-2);
+}
+.row .end {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.row .chev {
+  color: #b9b9b4;
+  flex: none;
+}
+.struck {
+  color: var(--faded);
+  text-decoration: line-through;
+}
+.mark {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ink-2);
+}
+.mark.refused {
+  color: var(--red);
+  font-weight: 600;
+}
+.mark.waiting {
+  color: var(--amber);
+  font-weight: 600;
 }
 
 .btn {

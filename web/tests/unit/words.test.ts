@@ -1,7 +1,23 @@
 import { describe, expect, it } from 'vitest'
-import { initial, percent, stopLine, stoppedLine, takesTo, usedLine } from '../../src/lib/words'
+import type { Status } from '../../src/api/types'
+import { initial, mark, percent, stopLine, stoppedLine, takesTo, usedLine } from '../../src/lib/words'
+import { request } from './fixtures'
 
 describe('a request in the list', () => {
+  it.each<[Status, string, string, boolean]>([
+    ['PENDING', 'Waiting', 'waiting', false],
+    ['APPROVED', 'Creating', 'quiet', false],
+    ['CREATED', 'Created', 'plain', false],
+    ['RELEASED', 'Deleted', 'quiet', false],
+    ['DENIED', 'Refused', 'refused', true],
+    ['DECLINED', 'Declined', 'quiet', true],
+    ['EXPIRED', 'Not answered', 'quiet', true],
+    ['CANCELLED', 'Cancelled', 'quiet', true],
+    ['FAILED', 'Failed', 'refused', true],
+  ])('%s reads %j (%s); amount struck through: %s', (status, word, tone, struck) =>
+    expect(mark(request({ status }))).toEqual({ word, tone, struck }),
+  )
+
   it('says what approving would do to the agent’s limit', () => {
     expect(takesTo('Claude Code', 2539, 5000)).toBe('Takes Claude Code to €25.39 of its €50')
     expect(percent(1197, 10000)).toBe(12)

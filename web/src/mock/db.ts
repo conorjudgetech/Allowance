@@ -153,6 +153,13 @@ export const me = (): T.Me => ({ id: state.owner!.id, display_name: state.owner!
 
 export const owner = () => state.owner!
 
+export const requests = () => (expire(), state.requests)
+
+export const resources = () => (
+  expire(),
+  state.resources.map((x) => ({ ...x, cost_so_far_cents: Math.round(cost(x, 0, now())) }))
+)
+
 export function spending(): T.Spending {
   expire()
   const [t, o, all] = [now(), state.owner!, state.resources]

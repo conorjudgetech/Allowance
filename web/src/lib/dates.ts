@@ -48,6 +48,11 @@ const daysAhead = (iso: string, now: string | Date) =>
   Math.round((Date.parse(`${dayKey(iso)}T12:00:00Z`) - Date.parse(`${dayKey(now)}T12:00:00Z`)) / DAY)
 const NEAR: Record<number, string> = { [-1]: 'Yesterday', 0: 'Today', 1: 'Tomorrow' }
 
+export function dayLabel(iso: string, now: string | Date): string {
+  const days = daysAhead(iso, now)
+  return NEAR[days] ?? (days < 0 && days > -7 ? parts(iso).weekday : dayLong(iso))
+}
+
 export function soon(iso: string, now: string | Date): string {
   const days = daysAhead(iso, now)
   return days === 0 || days === 1 ? NEAR[days]!.toLowerCase() : dayMonth(iso)

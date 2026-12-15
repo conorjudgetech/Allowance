@@ -3,6 +3,7 @@ import fc from 'fast-check'
 import { amount, euro, euroShort, parseEuro } from '../../src/lib/money'
 import {
   dayKey,
+  dayLabel,
   dayLong,
   dayMonth,
   dayMonthLong,
@@ -74,6 +75,16 @@ describe('dates, in Dublin', () => {
     expect(daysOf('2026-12').at(-1)).toBe('2026-12-31')
     expect(daysOf('2027-02')).toHaveLength(28)
     expect(daysOf('2028-02')).toHaveLength(29)
+  })
+
+  it('names days as the list on Home does', () => {
+    const now = new Date('2026-12-13T14:30:00Z')
+    expect(dayLabel('2026-12-13T09:02:00Z', now)).toBe('Today')
+    expect(dayLabel('2026-12-12T23:59:00Z', now)).toBe('Yesterday')
+    expect(dayLabel('2026-12-11T17:15:00Z', now)).toBe('Friday')
+    expect(dayLabel('2026-12-02T10:30:00Z', now)).toBe('Wednesday 2 December')
+    expect(dayLabel('2026-12-14T10:30:00Z', now)).toBe('Tomorrow')
+    expect(dayLabel('2026-12-15T10:30:00Z', now)).toBe('Tuesday 15 December')
   })
 
   it('says when, near today in words and otherwise as a date', () => {

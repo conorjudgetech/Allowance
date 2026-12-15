@@ -10,6 +10,11 @@ export interface LiveEvent {
 
 const listeners = new Set<(e: LiveEvent) => void>()
 
+export function onLive(fn: (e: LiveEvent) => void): () => void {
+  listeners.add(fn)
+  return () => listeners.delete(fn)
+}
+
 interface Entry {
   load: () => Promise<unknown>
   data?: unknown
@@ -109,4 +114,15 @@ export function useLive<T>(load: () => Promise<T>, key: string) {
   }, [key])
   const e = entries.get(key)
   return { data: e?.data as T | undefined, error: e?.error }
+}
+
+export function useNow() {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const off = onLive(() => (timer ??= setTimeout(() => ((timer = undefined), setNow(Date.now())), QUIET)))
+    const minute = setInterval(() => setNow(Date.now()), 60_000)
+    return () => (off(), clearTimeout(timer), clearInterval(minute))
+  }, [])
+  return now
 }

@@ -1,5 +1,25 @@
+import type { Request, Status } from '../api/types'
 import { euro, euroShort } from './money'
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
+
+export type Tone = 'plain' | 'quiet' | 'waiting' | 'refused'
+export interface Mark {
+  word: string
+  tone: Tone
+  struck: boolean
+}
+const MARKS: Record<Status, Mark> = {
+  PENDING: { word: 'Waiting', tone: 'waiting', struck: false },
+  APPROVED: { word: 'Creating', tone: 'quiet', struck: false },
+  CREATED: { word: 'Created', tone: 'plain', struck: false },
+  RELEASED: { word: 'Deleted', tone: 'quiet', struck: false },
+  DENIED: { word: 'Refused', tone: 'refused', struck: true },
+  DECLINED: { word: 'Declined', tone: 'quiet', struck: true },
+  EXPIRED: { word: 'Not answered', tone: 'quiet', struck: true },
+  CANCELLED: { word: 'Cancelled', tone: 'quiet', struck: true },
+  FAILED: { word: 'Failed', tone: 'refused', struck: true },
+}
+export const mark = (r: Request): Mark => MARKS[r.status]
 
 export const takesTo = (name: string, after: number, limit: number) =>
   `Takes ${name} to ${euro(after)} of its ${euroShort(limit)}`

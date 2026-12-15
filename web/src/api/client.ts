@@ -1,4 +1,13 @@
-import type { CeremonyOptions, Me, Owner, Problem, RegisterOptions, Spending } from './types'
+import type {
+  CeremonyOptions,
+  Me,
+  Owner,
+  Problem,
+  RegisterOptions,
+  Request,
+  Resource,
+  Spending,
+} from './types'
 
 export const API_URL = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
 
@@ -31,6 +40,9 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   throw new ApiError(res.status, problem ?? { code: `HTTP_${res.status}`, message: 'Something went wrong.' })
 }
 
+const list = <T>(path: string) =>
+  call<T[] | { items: T[] }>('GET', path).then((x) => (Array.isArray(x) ? x : x.items))
+
 export const api = {
   me: () => call<Me>('GET', '/v1/me'),
   registerOptions: (display_name: string) =>
@@ -40,6 +52,10 @@ export const api = {
   loginVerify: (credential: unknown) => call<Me>('POST', '/v1/auth/login/verify', { credential }),
 
   owner: () => call<Owner>('GET', '/v1/owner'),
+
+  requests: () => list<Request>('/v1/requests'),
+
+  resources: () => list<Resource>('/v1/resources'),
 
   spending: () => call<Spending>('GET', '/v1/spending'),
 }

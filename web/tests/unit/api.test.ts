@@ -19,6 +19,28 @@ describe('the API client, against the mock', () => {
     expect(await api.loginVerify({})).toMatchObject({ display_name: 'Conor' })
   })
 
+  it('reads the seeded month: five requests, newest first, each with the rules library’s reasons', async () => {
+    await signUp()
+    const requests = await api.requests()
+    expect(requests.map((r) => `${r.size_label} ${r.outcome} ${r.status}`)).toEqual([
+      'Database ASK PENDING',
+      'Large GPU machine DENY DENIED',
+      'Small server ASK CREATED',
+      'Medium server DENY DENIED',
+      'Small database ALLOW RELEASED',
+    ])
+    expect(requests[0]!.reasons.map((x) => x.message)).toEqual([
+      'Requests over €10 a month need your approval.',
+    ])
+    expect(requests[1]!.reasons.map((x) => x.message)).toEqual([
+      'GPU machines are not allowed for Claude Code.',
+      '€3,177.40 a month is over the €20 limit per resource.',
+      "Over Claude Code's monthly limit: €38.03 of €50 left.",
+    ])
+    expect(requests[3]!.reasons[0]!.message).toBe('€23.94 a month is over the €20 limit per resource.')
+    expect(requests[4]!.reasons[0]!.message).toBe('€4.47 a month is within the limits.')
+  })
+
   it('reads the month: what was spent, what runs, each agent, and the forecast', async () => {
     await signUp()
     expect(await api.spending()).toMatchObject({

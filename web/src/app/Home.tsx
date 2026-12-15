@@ -1,17 +1,21 @@
 import type { Me } from '../api/types'
 import { api } from '../api/client'
-import { useLive } from '../api/live'
+import { useLive, useNow } from '../api/live'
 import { euro, euroShort } from '../lib/money'
 import { initial, percent } from '../lib/words'
+import { Feed } from '../components/Feed'
 import { Bar, Brand, Chevron } from '../components/parts'
 import { Link } from './router'
 
 export function Home({ me }: { me: Me }) {
   const owner = useLive(api.owner, 'owner')
+  const requests = useLive(api.requests, 'requests')
+  const resources = useLive(api.resources, 'resources')
   const spending = useLive(api.spending, 'spending')
-  const [o, s] = [owner.data, spending.data]
-  if (!o || !s) {
-    const error = owner.error ?? spending.error
+  const now = useNow()
+  const [o, r, x, s] = [owner.data, requests.data, resources.data, spending.data]
+  if (!o || !r || !x || !s) {
+    const error = owner.error ?? requests.error ?? resources.error ?? spending.error
     return (
       <main className="page" aria-busy={!error}>
         {error && <p className="error">{error.message}</p>}
@@ -43,6 +47,9 @@ export function Home({ me }: { me: Me }) {
                 <span>{used}%</span>
               </span>
             </Link>
+          </div>
+          <div className="feed">
+            <Feed requests={r} resources={x} now={now} />
           </div>
         </div>
       </main>
