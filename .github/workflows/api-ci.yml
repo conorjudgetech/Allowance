@@ -1,0 +1,96 @@
+name: api-ci
+
+on:
+  push:
+    branches-ignore: [main]
+    paths: ["api/**", "rules/**", ".github/workflows/api-ci.yml"]
+  pull_request:
+    paths: ["api/**", "rules/**", ".github/workflows/api-ci.yml"]
+  workflow_call:
+  workflow_dispatch:
+
+permissions: {}
+
+defaults:
+  run:
+    working-directory: api
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e
+        with:
+          version: "0.13.15"
+          python-version: "3.13.18"
+          working-directory: api
+      - run: uv sync --locked
+      - run: uv run ruff check --output-format=github
+      - run: uv run ruff format --check
+      - run: uv run mypy
+
+  test:
+    name: Tests on PostgreSQL 17
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    # See also: https://docs.github.com/en/actions/tutorials/use-containerized-services/create-postgresql-service-containers#running-jobs-directly-on-the-runner-machine
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      ALLOWANCE_TEST_ADMIN_URL: postgresql://postgres:postgres@localhost:5432/postgres
+      RACE_RUNS: "5"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e
+        with:
+          version: "0.13.15"
+          python-version: "3.13.18"
+          working-directory: api
+      - run: uv sync --locked
+      - name: Run tests
+        shell: bash
+        run: |
+          uv run pytest --cov --cov-report=term | tee pytest.txt
+          { echo '```'; tail -n 40 pytest.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  image:
+    name: Build and smoke test
+    needs: [lint, test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e
+        with:
+          version: "0.13.15"
+          python-version: "3.13.18"
+          working-directory: api
+      - name: Audit dependencies
+        run: |
+          uv export --locked --no-dev --no-emit-package allowance-rules --format requirements.txt -o requirements.txt
+          uvx pip-audit --disable-pip -r requirements.txt
+      - name: Build the image
+        run: docker build --build-context rules=../rules --build-arg GIT_COMMIT="$GITHUB_SHA" -t allowance-api:ci .
+      - name: Smoke test the container
+        run: |
+          docker run -d --name api -p 8000:8000 -e DEVELOPMENT=true -e PROVISIONER=fake allowance-api:ci
+          curl -fsS --retry 10 --retry-delay 1 --retry-all-errors http://localhost:8000/healthz || { docker logs api; exit 1; }
+          curl -fsS http://localhost:8000/version | grep -q "${GITHUB_SHA::7}"
