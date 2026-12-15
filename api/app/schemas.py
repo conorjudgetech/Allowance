@@ -301,6 +301,34 @@ class AgentRequest(BaseModel):
     next: str = Field(description="What to do now.")
 
 
+class VapidKey(BaseModel):
+    key: str | None = Field(description="The application server key (base64url); null when push is off.")
+
+
+class PushKeys(In):
+    p256dh: str = Field(min_length=1, max_length=200)
+    auth: str = Field(min_length=1, max_length=100)
+
+
+PUSH_SERVICES = (
+    r"^https://(([a-z0-9-]+\.)+push\.apple\.com|(fcm|android)\.googleapis\.com"
+    r"|updates\.push\.services\.mozilla\.com|([a-z0-9-]+\.)+notify\.windows\.com)/"
+)
+
+
+class PushSubscriptionIn(In):
+    endpoint: str = Field(
+        min_length=1, max_length=1000, pattern=PUSH_SERVICES, description="At a browser's push service."
+    )
+    keys: PushKeys
+
+
+class PushSubscription(BaseModel):
+    id: UUID
+    endpoint: str
+    created_at: datetime
+
+
 class DeviceIn(In):
     name: Name
 

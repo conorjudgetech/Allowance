@@ -16,6 +16,7 @@ class Settings:
     web_origin: str = "http://localhost:5173"
     rp_id: str = "localhost"
     public_api_url: str = "http://localhost:8000"
+    vapid_private_key: str = field(default="", repr=False)
     provisioner: str = "fake"
     azure_subscription_id: str = ""
     azure_client_id: str = ""

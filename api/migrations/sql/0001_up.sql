@@ -152,6 +152,16 @@ CREATE TABLE events (
 );
 CREATE INDEX events_owner_kind ON events (owner_id, kind);
 
+CREATE TABLE push_subscriptions (
+    id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    owner_id   uuid NOT NULL REFERENCES owners ON DELETE CASCADE,
+    endpoint   text NOT NULL UNIQUE CHECK (endpoint LIKE 'https://%'),
+    p256dh     text NOT NULL,
+    auth       text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    last_ok_at timestamptz
+);
+
 CREATE TABLE devices (
     id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     owner_id     uuid NOT NULL REFERENCES owners ON DELETE CASCADE,
@@ -181,6 +191,6 @@ BEGIN
 END $$;
 CREATE TRIGGER trg_events_notify AFTER INSERT ON events FOR EACH ROW EXECUTE FUNCTION events_notify();
 GRANT SELECT, INSERT, UPDATE ON owners, agents, requests, resources, prices TO allowance_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON passkeys, sessions, challenges, devices TO allowance_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON passkeys, sessions, challenges, push_subscriptions, devices TO allowance_app;
 GRANT SELECT, INSERT ON approvals, events TO allowance_app;
 GRANT SELECT ON alembic_version TO allowance_app;

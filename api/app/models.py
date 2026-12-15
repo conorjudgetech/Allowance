@@ -199,6 +199,17 @@ class Event(Base):
     created_at: Mapped[datetime] = mapped_column(server_default=NOW)
 
 
+class PushSubscriptionRow(Base):
+    __tablename__ = "push_subscriptions"
+    id: Mapped[UUID] = mapped_column(primary_key=True, server_default=UUID_DEFAULT)
+    owner_id: Mapped[UUID] = mapped_column(ForeignKey("owners.id", ondelete="CASCADE"))
+    endpoint: Mapped[str] = mapped_column(unique=True)
+    p256dh: Mapped[str]
+    auth: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(server_default=NOW)
+    last_ok_at: Mapped[datetime | None]
+
+
 class DeviceRow(Base):
     __tablename__ = "devices"
     id: Mapped[UUID] = mapped_column(primary_key=True, server_default=UUID_DEFAULT)

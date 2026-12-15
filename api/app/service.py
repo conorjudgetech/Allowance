@@ -45,6 +45,7 @@ from .errors import Refusal, not_found, refused_by_database
 from .events import Hub, emit
 from .prices import PriceList
 from .provision import Provisioner, ProvisionError, Spec
+from .push import Push
 from .schemas import (
     AgentIn,
     AgentKey,
@@ -78,6 +79,7 @@ class Services:
     hub: Hub
     prices: PriceList
     provisioner: Provisioner
+    push: Push
     tasks: Tasks
 
 

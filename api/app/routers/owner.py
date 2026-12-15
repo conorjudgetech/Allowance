@@ -8,9 +8,20 @@ from .. import service, views
 from ..auth import CurrentDevice, CurrentOwner, digest, new_token
 from ..db import Db
 from ..decisions import now_utc
-from ..errors import not_found
-from ..models import DeviceRow
-from ..schemas import Device, DeviceIn, DeviceToken, FreezeIn, Owner, OwnerUpdate, Stopped
+from ..errors import Refusal, not_found
+from ..models import DeviceRow, PushSubscriptionRow
+from ..schemas import (
+    Device,
+    DeviceIn,
+    DeviceToken,
+    FreezeIn,
+    Owner,
+    OwnerUpdate,
+    PushSubscription,
+    PushSubscriptionIn,
+    Stopped,
+    VapidKey,
+)
 from ..service import Svc, in_db
 
 router = APIRouter()
@@ -71,3 +82,22 @@ def touch(s: service.Services, device_id: UUID) -> None:
     with s.sessions() as db:
         db.get_one(DeviceRow, device_id).last_seen_at = now_utc()
         db.commit()
+
+
+@router.get("/v1/push/vapid-public-key", tags=["push"], summary="Get the push key")
+def vapid_public_key(s: Svc) -> VapidKey:
+    return VapidKey(key=s.push.public_key())
+
+
+@router.post(
+    "/v1/push-subscriptions", status_code=201, tags=["push"], summary="Turn on push notifications for a browser"
+)
+def subscribe(body: PushSubscriptionIn, db: Db, owner: CurrentOwner) -> PushSubscription:
+    query = select(PushSubscriptionRow).where(PushSubscriptionRow.endpoint == body.endpoint)
+    row = db.scalars(query).one_or_none() or PushSubscriptionRow(endpoint=body.endpoint, owner_id=owner.id)
+    if row.owner_id != owner.id and (row.p256dh, row.auth) != (body.keys.p256dh, body.keys.auth):
+        raise Refusal(409, "PUSH_ENDPOINT_TAKEN", "This push subscription belongs to another account.")
+    row.owner_id, row.p256dh, row.auth = owner.id, body.keys.p256dh, body.keys.auth
+    db.add(row)
+    db.commit()
+    return PushSubscription(id=row.id, endpoint=row.endpoint, created_at=row.created_at)

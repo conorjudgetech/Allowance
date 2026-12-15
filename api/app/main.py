@@ -23,6 +23,7 @@ from .errors import ERRORS, Refusal, refused_by_database
 from .events import Hub
 from .prices import AzurePrices, PriceList
 from .provision import AzureProvisioner, FakeProvisioner, Provisioner
+from .push import Push
 from .routers import agent_api, agents, auth, misc, owner, requests, resources
 from .schemas import Problem
 from .service import Services
@@ -55,6 +56,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         hub=Hub(settings.sqlalchemy_url),
         prices=PriceList(sessions, AzurePrices(httpx.AsyncClient(timeout=10), settings.agent_region)),
         provisioner=provisioner,
+        push=Push(settings, sessions),
         tasks=Tasks(),
     )
     app = FastAPI(title="Allowance API", version=__version__, responses=ERRORS, lifespan=lifespan)
