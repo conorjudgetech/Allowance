@@ -73,6 +73,10 @@ class Rules(BaseModel):
     max_per_hour: int = Field(10, ge=0, le=1000, description="Requests an hour, whatever the outcome.")
 
 
+class RulesIn(Rules, In):
+    assertion: WebAuthnJSON | None = Field(None, description="Needed when the change loosens anything.")
+
+
 class Agent(BaseModel):
     id: UUID
     name: str
@@ -86,6 +90,10 @@ class AgentIn(In):
     name: Name
     rules: Rules
     assertion: WebAuthnJSON | None = Field(None, description="Required: a passkey check.")
+
+
+class AgentUpdate(In):
+    name: Name
 
 
 class Health(BaseModel):

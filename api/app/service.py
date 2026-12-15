@@ -13,7 +13,7 @@ from . import models as m
 from .config import Settings
 from .errors import Refusal, not_found
 from .events import emit
-from .schemas import AgentIn, OwnerUpdate, Rules
+from .schemas import AgentIn, OwnerUpdate, Rules, RulesIn
 
 
 @dataclass
@@ -84,3 +84,16 @@ def add_agent(db: Session, settings: Settings, owner: m.Owner, body: AgentIn) ->
 
 def rules_columns(rules: Rules) -> dict[str, object]:
     return rules.model_dump(include=set(Rules.model_fields))
+
+
+def put_rules(db: Session, settings: Settings, owner: m.Owner, agent_id: UUID, body: RulesIn) -> m.Agent:
+    agent = owned_agent(db, owner.id, agent_id)
+    rules = Rules.model_validate(body.model_dump(include=set(Rules.model_fields)))
+    new = checked_rules(db, owner, agent.id, agent.name, rules)
+    if not is_tighter(decisions.policy_for(db, owner), new):
+        passkeys.step_up(db, settings, owner, body.assertion, f"Loosening {agent.name}'s rules")
+    for column, value in rules_columns(rules).items():
+        setattr(agent, column, value)
+    emit(db, owner.id, "rules.changed", agent_id=agent.id)
+    db.commit()
+    return agent

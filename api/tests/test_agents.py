@@ -3,7 +3,7 @@ from fastapi.testclient import TestClient
 
 from tests.authenticator import SoftPasskey
 from tests.conftest import step_up
-from tests.helpers import RULES
+from tests.helpers import RULES, make_agent
 
 
 def test_adding_an_agent_needs_face_id_and_gives_no_key_yet(client: TestClient, owner: SoftPasskey) -> None:
@@ -38,6 +38,28 @@ def test_three_validation_layers(client: TestClient, owner: SoftPasskey) -> None
     agent = AgentPolicy("A", "A", 5000, 2000, 3000, frozenset({"server", "database"}))
     assert r.json()["errors"] == Policy(10_000, (agent,)).validate()
     assert client.get("/v1/agents").json() == []
+
+
+def test_tightening_is_free_and_loosening_needs_face_id(client: TestClient, owner: SoftPasskey) -> None:
+    agent = make_agent(client)
+    url = f"/v1/agents/{agent['id']}/rules"
+    tighter = {**RULES, "monthly_limit_cents": 4000, "kinds": ["database"], "lease_days": 3}
+    r = client.put(url, json=tighter)
+    assert r.status_code == 200 and r.json() == tighter
+    for looser in ({**tighter, "kinds": ["database", "gpu"]}, {**tighter, "lease_days": 4}, RULES):
+        r = client.put(url, json=looser)
+        assert (r.status_code, r.json()["code"]) == (403, "STEP_UP_REQUIRED"), looser
+    r = client.put(url, json={**RULES, "assertion": step_up(client)})
+    assert r.status_code == 200 and client.get(f"/v1/agents/{agent['id']}").json()["rules"] == RULES
+
+
+def test_rename_and_a_name_in_use(client: TestClient, owner: SoftPasskey) -> None:
+    agent, other = make_agent(client), make_agent(client, "Codex")
+    assert client.patch(f"/v1/agents/{agent['id']}", json={"name": "Claude"}).json()["name"] == "Claude"
+    r = client.patch(f"/v1/agents/{other['id']}", json={"name": "Claude"})
+    assert (r.status_code, r.json()["code"]) == (409, "NAME_TAKEN")
+    r = client.post("/v1/agents", json={"name": "Codex", "rules": RULES, "assertion": step_up(client)})
+    assert (r.status_code, r.json()["code"]) == (409, "NAME_TAKEN")
 
 
 def test_the_owner_sees_the_cap_and_the_credit(client: TestClient, owner: SoftPasskey) -> None:

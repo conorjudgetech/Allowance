@@ -5,7 +5,8 @@ from fastapi import APIRouter, Response
 from .. import decisions, service, views
 from ..auth import CurrentOwner
 from ..db import Db
-from ..schemas import Agent, AgentIn
+from ..events import emit
+from ..schemas import Agent, AgentIn, AgentUpdate, Rules, RulesIn
 from ..service import Svc
 
 router = APIRouter(tags=["agents"])
@@ -26,3 +27,19 @@ def add_agent(body: AgentIn, response: Response, db: Db, s: Svc, owner: CurrentO
 @router.get("/v1/agents/{agent_id}", summary="Get an agent")
 def get_agent(agent_id: UUID, db: Db, owner: CurrentOwner) -> Agent:
     return views.agent(service.owned_agent(db, owner.id, agent_id))
+
+
+@router.patch("/v1/agents/{agent_id}", summary="Rename an agent")
+def rename_agent(agent_id: UUID, body: AgentUpdate, db: Db, owner: CurrentOwner) -> Agent:
+    agent = service.owned_agent(db, owner.id, agent_id)
+    if body.name != agent.name:
+        service.name_free(db, owner.id, body.name)
+        agent.name = body.name
+        emit(db, owner.id, "agent.updated", agent_id=agent.id, name=agent.name)
+        db.commit()
+    return views.agent(agent)
+
+
+@router.put("/v1/agents/{agent_id}/rules", tags=["rules"], summary="Replace an agent's rules")
+def put_rules(agent_id: UUID, body: RulesIn, db: Db, s: Svc, owner: CurrentOwner) -> Rules:
+    return views.agent(service.put_rules(db, s.settings, owner, agent_id, body)).rules
