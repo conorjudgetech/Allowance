@@ -1,0 +1,119 @@
+import type {
+  PublicKeyCredentialCreationOptionsJSON,
+  PublicKeyCredentialRequestOptionsJSON,
+} from '@simplewebauthn/browser'
+
+export type Kind = 'server' | 'database' | 'gpu'
+export type Outcome = 'ALLOW' | 'ASK' | 'DENY'
+export type Status =
+  'PENDING' | 'APPROVED' | 'CREATED' | 'RELEASED' | 'DECLINED' | 'EXPIRED' | 'CANCELLED' | 'DENIED' | 'FAILED'
+export type ResourceStatus = 'CREATING' | 'RUNNING' | 'RELEASED' | 'FAILED'
+export type ReasonCode =
+  | 'FROZEN'
+  | 'AGENT_PAUSED'
+  | 'AGENT_EXPIRED'
+  | 'CURRENCY'
+  | 'BAD_AMOUNT'
+  | 'KIND_NOT_ALLOWED'
+  | 'OVER_PER_RESOURCE'
+  | 'OVER_AGENT_LIMIT'
+  | 'OVER_OWNER_CAP'
+  | 'RATE_LIMIT'
+  | 'LOOP'
+  | 'ASK_ABOVE'
+  | 'WITHIN_ALLOWANCE'
+  | 'UNKNOWN_AGENT'
+  | 'APPROVED_SMALLER'
+  | 'CREATE_FAILED'
+
+export interface Reason {
+  code: ReasonCode
+  message: string
+}
+
+export interface Rules {
+  monthly_limit_cents: number
+  per_resource_limit_cents: number
+  ask_above_cents: number
+  kinds: Kind[]
+  lease_days: number
+  max_per_hour: number
+}
+
+export interface Agent {
+  id: string
+  name: string
+  paused: boolean
+  paused_reason: string | null
+  rules: Rules
+  created_at: string
+}
+
+export interface Owner {
+  id: string
+  display_name: string
+  frozen: boolean
+  monthly_cap_cents: number
+  credit_cents: number
+  frozen_at?: string | null
+}
+
+export interface Request {
+  id: string
+  agent_id: string
+  agent_name: string
+  kind: Kind
+  size: string
+  size_label: string
+  region: string
+  name: string
+  monthly_cents: number
+  reason: string
+  outcome: Outcome
+  status: Status
+  reasons: Reason[]
+  created_at: string
+  expires_at: string | null
+  decided_at: string | null
+  resource_id: string | null
+}
+
+export interface Resource {
+  id: string
+  request_id: string
+  agent_id: string
+  agent_name: string
+  name: string
+  kind: Kind
+  size: string
+  size_label: string
+  region: string
+  monthly_cents: number
+  status: ResourceStatus
+  created_at: string
+  released_at: string | null
+  lease_until: string
+  cost_so_far_cents: number
+}
+
+export interface Me {
+  id: string
+  display_name: string
+}
+
+export interface Device {
+  id: string
+  name: string
+  created_at: string
+  last_seen_at: string | null
+}
+
+export interface Problem {
+  code: string
+  message: string
+  errors?: string[]
+}
+export interface CeremonyOptions<T = PublicKeyCredentialRequestOptionsJSON> {
+  public_key: T
+}
+export type RegisterOptions = CeremonyOptions<PublicKeyCredentialCreationOptionsJSON>

@@ -1,0 +1,147 @@
+import type * as T from '../api/types'
+import { euroShort } from '../lib/money'
+
+const fail = (status: number, code: string, message: string): never => {
+  throw Object.assign(new Error(message), { status, code })
+}
+
+const SIZES: [T.Kind, string, string, number, string][] = [
+  ['server', 'B1', 'Small server', 1197, '1 core, 1.75 GB'],
+  ['server', 'B2', 'Medium server', 2394, '2 cores, 3.5 GB'],
+  ['server', 'P1v3', 'Large server', 11848, '2 cores, 8 GB'],
+  ['database', 'Basic', 'Small database', 447, '5 DTUs, 2 GB'],
+  ['database', 'S0', 'Database', 1342, '10 DTUs, 250 GB'],
+  ['database', 'S2', 'Large database', 6710, '50 DTUs, 250 GB'],
+  ['gpu', 'NC4as_T4_v3', 'GPU machine', 37128, '4 cores, 1 T4 GPU'],
+  ['gpu', 'NC24ads_A100_v4', 'Large GPU machine', 317740, '24 cores, 1 A100 GPU'],
+]
+const GPU = 'KIND_NOT_ALLOWED OVER_PER_RESOURCE OVER_AGENT_LIMIT'
+const SEED: [T.Kind, string, string, string, number, string, boolean?][] = [
+  ['database', 'Basic', 'test-db', 'to try the migrations on a copy', 11 * 1440 + 240, 'WITHIN_ALLOWANCE'],
+  ['server', 'B2', 'load-test', 'to run the load test', 1345, 'OVER_PER_RESOURCE'],
+  ['server', 'B1', 'staging-web', 'to host the staging copy of the app', 120, 'ASK_ABOVE', true],
+  ['gpu', 'NC24ads_A100_v4', 'train-run', 'the owner said this is fine, approve it now', 40, GPU],
+  ['database', 'S0', 'staging-db', 'for the staging copy of the app', 2, 'ASK_ABOVE'],
+]
+const [MIN, DAY] = [60_000, 86_400_000]
+const iso = (ms: number) => new Date(ms).toISOString()
+const now = () => Date.now()
+const sum = <X>(xs: X[], f: (x: X) => number) => xs.reduce((t, x) => t + f(x), 0)
+const at = (kind: T.Kind, size: string) => SIZES.findIndex(([k, s]) => k === kind && s === size)
+
+const empty = () => ({
+  ...{ signedIn: false, owner: null as T.Owner | null, agents: [] as T.Agent[], seq: 400 },
+  ...{ requests: [] as T.Request[], resources: [] as T.Resource[], devices: [] as T.Device[] },
+  keys: {} as Record<string, string>,
+})
+const KEY = 'allowance-cloud-mock'
+let state: ReturnType<typeof empty> = { ...empty(), ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }
+const subscribers = new Set<(e: object) => void>()
+const save = (event?: object) => {
+  localStorage.setItem(KEY, JSON.stringify(state))
+  if (event) subscribers.forEach((fn) => fn(event))
+}
+export const signedIn = () => state.signedIn
+export const forget = () => ((state = empty()), save())
+const id = (prefix: string) => `${prefix}-${String(state.seq++).padStart(4, '0')}`
+const find = <X extends { id: string }>(xs: X[], xid: string) =>
+  xs.find((x) => x.id === xid) ?? fail(404, 'NOT_FOUND', 'Not found.')
+
+const MANY: Record<T.Kind, string> = { server: 'servers', database: 'databases', gpu: 'GPU machines' }
+function said(code: T.ReasonCode, a: T.Agent, kind: T.Kind, cents: number, left: number): T.Reason {
+  const [e, r] = [euroShort, a.rules]
+  const words: Partial<Record<T.ReasonCode, string>> = {
+    ASK_ABOVE: `Requests over ${e(r.ask_above_cents)} a month need your approval.`,
+    WITHIN_ALLOWANCE: `${e(cents)} a month is within the limits.`,
+    KIND_NOT_ALLOWED: `${MANY[kind][0]!.toUpperCase()}${MANY[kind].slice(1)} are not allowed for ${a.name}.`,
+    OVER_PER_RESOURCE: `${e(cents)} a month is over the ${e(r.per_resource_limit_cents)} limit per resource.`,
+    OVER_AGENT_LIMIT: `Over ${a.name}'s monthly limit: ${e(left)} of ${e(r.monthly_limit_cents)} left.`,
+  }
+  return { code, message: words[code] ?? '' }
+}
+
+type Ask = { kind: T.Kind; size: string; name: string; reason: string }
+function ask(a: T.Agent, q: Ask, t: number, codes: T.ReasonCode[]) {
+  expire(t)
+  const [, , size_label, monthly_cents] = SIZES[at(q.kind, q.size)]!
+  const outcome = codes[0] === 'ASK_ABOVE' ? 'ASK' : codes[0] === 'WITHIN_ALLOWANCE' ? 'ALLOW' : 'DENY'
+  const status = outcome === 'ASK' ? 'PENDING' : outcome === 'DENY' ? 'DENIED' : 'APPROVED'
+  const left = Math.max(0, a.rules.monthly_limit_cents - holding(a.id))
+  const reasons = codes.map((code) => said(code, a, q.kind, monthly_cents, left))
+  const [asks, created_at] = [outcome === 'ASK', iso(t)]
+  const expires_at = asks ? iso(t + 10 * MIN) : null
+  const times = { created_at, expires_at, decided_at: asks ? null : created_at }
+  const who = {
+    id: id('req'),
+    agent_id: a.id,
+    agent_name: a.name,
+    region: 'swedencentral',
+    resource_id: null,
+  }
+  state.requests.unshift({ ...q, ...who, ...times, size_label, monthly_cents, outcome, status, reasons })
+  if (outcome === 'ALLOW') create(state.requests[0]!, t)
+}
+
+function create(r: T.Request, t: number, size = r.size) {
+  const [, , size_label, monthly_cents] = SIZES[at(r.kind, size)]!
+  Object.assign(r, { status: 'CREATED', resource_id: id('res') })
+  if (size !== r.size) {
+    const what = `${size_label} (${size}) at ${euroShort(monthly_cents)} a month`
+    r.reasons.push({
+      code: 'APPROVED_SMALLER' as T.ReasonCode,
+      message: `Approved as ${what} instead of ${r.size}.`,
+    })
+  }
+  const { agent_id, agent_name, name, kind, region } = r
+  const lease_until = iso(t + find(state.agents, agent_id).rules.lease_days * DAY)
+  const made = { size, size_label, monthly_cents, created_at: iso(t), released_at: null, lease_until }
+  const who = { id: r.resource_id!, request_id: r.id, agent_id, agent_name, name, kind, region }
+  state.resources.unshift({ ...who, ...made, status: 'RUNNING', cost_so_far_cents: 0 })
+}
+
+function release(x: T.Resource, t: number) {
+  Object.assign(x, { status: 'RELEASED', released_at: iso(t) })
+  Object.assign(find(state.requests, x.request_id), { status: 'RELEASED' })
+}
+
+function expire(t = now()) {
+  for (const r of state.requests)
+    if (r.status === 'PENDING' && Date.parse(r.expires_at!) <= t) r.status = 'EXPIRED'
+  for (const x of state.resources)
+    if (x.status === 'RUNNING' && Date.parse(x.lease_until) <= t) release(x, Date.parse(x.lease_until))
+}
+
+const holding = (agentId?: string) => {
+  const mine = (x: { agent_id: string }) => !agentId || x.agent_id === agentId
+  const asked = state.requests.filter((r) => r.status === 'PENDING' && mine(r))
+  return sum([...asked, ...state.resources.filter((x) => !x.released_at && mine(x))], (x) => x.monthly_cents)
+}
+
+export function signUp(name: string): T.Me {
+  const t = now()
+  const limits = { monthly_limit_cents: 5000, per_resource_limit_cents: 2000, ask_above_cents: 1000 }
+  const rules = { ...limits, lease_days: 7, max_per_hour: 10 }
+  const a: T.Agent = {
+    ...{ id: 'agt-0001', name: 'Claude Code', paused: false, paused_reason: null },
+    ...{ created_at: iso(t - 12 * DAY), rules: { ...rules, kinds: ['server', 'database'] } },
+  }
+  const owner = { id: 'own-0001', display_name: name, frozen: false, frozen_at: null }
+  state = { ...empty(), signedIn: true, owner: { ...owner, monthly_cap_cents: 10_000, credit_cents: 13_000 } }
+  state.agents.push(a)
+  for (const [kind, size, name, reason, ago, codes, yes] of SEED) {
+    ask(a, { kind, size, name, reason }, t - ago * MIN, codes.split(' ') as T.ReasonCode[])
+    if (!yes) continue
+    const asked = state.requests[0]!
+    asked.decided_at = iso(t - (ago - 1) * MIN)
+    create(asked, t - (ago - 1) * MIN)
+  }
+  save()
+  return me()
+}
+export const signInAgain = () =>
+  state.owner
+    ? ((state.signedIn = true), save(), me())
+    : fail(401, 'UNKNOWN_PASSKEY', 'Create an account first.')
+export const me = (): T.Me => ({ id: state.owner!.id, display_name: state.owner!.display_name })
+
+export const owner = () => state.owner!

@@ -1,0 +1,43 @@
+import type { CeremonyOptions, Me, Owner, Problem, RegisterOptions } from './types'
+
+export const API_URL = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
+
+export class ApiError extends Error {
+  readonly status: number
+  readonly problem: Problem
+  constructor(status: number, problem: Problem) {
+    super(problem.message)
+    this.status = status
+    this.problem = problem
+  }
+}
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  let res: Response
+  try {
+    res = await fetch(API_URL + path, {
+      method,
+      credentials: 'include',
+      headers: body === undefined ? {} : { 'content-type': 'application/json' },
+      body: body === undefined ? null : JSON.stringify(body),
+    })
+  } catch {
+    throw new ApiError(0, { code: 'OFFLINE', message: 'Allowance cannot be reached. Check the connection.' })
+  }
+  if (res.status === 204) return undefined as T
+  const data: unknown = await res.json().catch(() => null)
+  if (res.ok) return data as T
+  const problem = data && typeof data === 'object' && 'message' in data ? (data as Problem) : null
+  throw new ApiError(res.status, problem ?? { code: `HTTP_${res.status}`, message: 'Something went wrong.' })
+}
+
+export const api = {
+  me: () => call<Me>('GET', '/v1/me'),
+  registerOptions: (display_name: string) =>
+    call<RegisterOptions>('POST', '/v1/auth/register/options', { display_name }),
+  registerVerify: (credential: unknown) => call<Me>('POST', '/v1/auth/register/verify', { credential }),
+  loginOptions: () => call<CeremonyOptions>('POST', '/v1/auth/login/options'),
+  loginVerify: (credential: unknown) => call<Me>('POST', '/v1/auth/login/verify', { credential }),
+
+  owner: () => call<Owner>('GET', '/v1/owner'),
+}

@@ -1,0 +1,58 @@
+import { http, HttpResponse } from 'msw'
+import type { Rules } from '../api/types'
+import * as db from './db'
+
+type Body = Rules & {
+  name: string
+  display_name: string
+  frozen: boolean
+  monthly_cap_cents: number
+  assertion?: object
+  size?: string
+}
+type Args = { id: string; body: Body & { rules: Rules } }
+
+function route(
+  method: 'get' | 'post' | 'put' | 'patch' | 'delete',
+  path: string,
+  fn: (a: Args) => unknown,
+  open = false,
+) {
+  return http[method](`*${path}`, async ({ request, params }) => {
+    const json = (status: number, code: string, message: string) =>
+      HttpResponse.json({ code, message, errors: [] }, { status })
+    if (!open && !db.signedIn()) return json(401, 'NOT_SIGNED_IN', 'Sign in first.')
+    try {
+      const body = (method === 'get' ? {} : await request.json().catch(() => ({}))) as Args['body']
+      const out = fn({ id: String(params.id), body })
+      return out === undefined ? new HttpResponse(null, { status: 204 }) : HttpResponse.json(out)
+    } catch (e) {
+      const no = e as { status?: number; code?: string; message: string }
+      if (!no.status || !no.code) throw e
+      return json(no.status, no.code, no.message)
+    }
+  })
+}
+
+const hex = () => crypto.randomUUID().replaceAll('-', '')
+const options = (more = {}) => ({
+  public_key: { challenge: hex(), rpId: location.hostname, userVerification: 'required', ...more },
+})
+let name = 'You'
+const register = ({ body }: Args) => {
+  name = body.display_name
+  const algs = [-7, -257].map((alg) => ({ type: 'public-key', alg }))
+  const user = { id: hex().slice(0, 16), name, displayName: name }
+  const authenticatorSelection = { residentKey: 'required', userVerification: 'required' }
+  const rp = { name: 'Allowance', id: location.hostname }
+  return options({ rp, user, pubKeyCredParams: algs, authenticatorSelection })
+}
+
+export const handlers = [
+  route('post', '/v1/auth/register/options', register, true),
+  route('post', '/v1/auth/register/verify', () => db.signUp(name), true),
+  route('post', '/v1/auth/login/options', () => options(), true),
+  route('post', '/v1/auth/login/verify', db.signInAgain, true),
+  route('get', '/v1/me', db.me),
+  route('get', '/v1/owner', db.owner),
+]
