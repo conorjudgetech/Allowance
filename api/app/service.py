@@ -1,5 +1,7 @@
 import asyncio
 import contextlib
+import hashlib
+import json
 import re
 import secrets
 from collections.abc import Callable
@@ -9,14 +11,14 @@ from typing import Annotated
 from uuid import UUID, uuid4
 
 import anyio
-from allowance_rules import STATUS_FOR, TTL, Policy, is_tighter
+from allowance_rules import STATUS_FOR, TTL, Approve, Decline, Policy, is_tighter
 from allowance_rules import Request as Ask
 from fastapi import Depends
 from fastapi import Request as HttpRequest
 from sqlalchemy import Engine, func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from . import catalogue, decisions, passkeys, views
+from . import catalogue, decisions, money, passkeys, views
 from . import models as m
 from .auth import digest, new_token
 from .catalogue import Item
@@ -25,7 +27,22 @@ from .decisions import now_utc
 from .errors import Refusal, not_found
 from .events import Hub, emit
 from .prices import PriceList
-from .schemas import AgentIn, AgentKey, AskIn, OwnerUpdate, PriceCheck, PriceIn, Reason, Rules, RulesIn
+from .schemas import (
+    AgentIn,
+    AgentKey,
+    ApprovalIn,
+    ApprovalOptions,
+    AskIn,
+    Choice,
+    Context,
+    OwnerUpdate,
+    PriceCheck,
+    PriceIn,
+    Reason,
+    Rules,
+    RulesIn,
+    Terms,
+)
 
 FLOOD = 10
 WAIT = 25.0
@@ -89,6 +106,13 @@ def resource_name(name: str) -> str:
             422, "INVALID_NAME", f"Invalid name {name!r}: use up to 36 lowercase letters, digits and hyphens."
         )
     return full
+
+
+def owners_request(db: Session, owner_id: UUID, request_id: UUID) -> m.Request:
+    r = db.get(m.Request, request_id)
+    if r is None or r.owner_id != owner_id:
+        raise not_found("request")
+    return r
 
 
 def agents_request(db: Session, agent_id: UUID, request_id: UUID) -> m.Request:
@@ -213,6 +237,127 @@ async def wait(s: Services, agent: m.Agent, request_id: UUID, seconds: float) ->
             until_expiry = (r.expires_at - now_utc()).total_seconds() if r.expires_at else left
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(events.get(), max(0.05, min(left, until_expiry + 0.05)))
+
+
+async def context(s: Services, owner_id: UUID, request_id: UUID) -> Context:
+    request = await in_db(s, lambda db: views.one_request(db, owner_id, request_id))
+    smaller = catalogue.smaller(item_for(request.kind, request.size))
+    cheaper = (smaller[0], await s.prices.price(smaller[0])) if smaller else None
+    return await in_db(s, lambda db: money.context(db, db.get_one(m.Owner, owner_id), request, cheaper, now_utc()))
+
+
+async def approval_options(s: Services, owner_id: UUID, request_id: UUID) -> ApprovalOptions:
+    r = await in_db(s, lambda db: owners_request(db, owner_id, request_id))
+    smaller = catalogue.smaller(item_for(r.kind, r.size))
+    prices = await s.prices.prices(smaller)
+
+    def issue(db: Session) -> ApprovalOptions:
+        owner, r = db.get_one(m.Owner, owner_id), owners_request(db, owner_id, request_id)
+        choices = [Choice(size=r.size, monthly_cents=r.monthly_cents)]
+        choices += [Choice(size=i.size, monthly_cents=prices[i].monthly_cents) for i in smaller]
+        cheapest = choices[-1]
+        decisions.check(db, owner, approving(r, cheapest), now_utc())
+        terms = Terms(
+            request=r.id,
+            agent=r.agent_id,
+            kind=r.kind,
+            region=r.region,
+            name=r.name,
+            size=r.size,
+            monthly_cents=r.monthly_cents,
+            choices=choices,
+        )
+        signed, nonce = canonical(terms), secrets.token_bytes(16)
+        challenge = passkeys.issue(
+            db,
+            "approve",
+            hashlib.sha256(signed + nonce).digest(),
+            owner_id=owner.id,
+            request_id=r.id,
+            nonce=nonce,
+            terms=signed,
+        )
+        public_key = passkeys.request_options(db, s.settings, challenge, owner.id)
+        return ApprovalOptions(public_key=public_key, terms=terms, expires_at=r.expires_at or now_utc())
+
+    return await in_db(s, issue)
+
+
+def approving(r: m.Request, choice: Choice) -> Approve:
+    smaller = choice.size != r.size
+    return Approve(str(r.id), choice.size, choice.monthly_cents) if smaller else Approve(str(r.id))
+
+
+def canonical(terms: Terms) -> bytes:
+    return json.dumps(terms.model_dump(mode="json"), sort_keys=True, separators=(",", ":")).encode()
+
+
+async def approve(s: Services, owner_id: UUID, request_id: UUID, body: ApprovalIn) -> m.Request:
+
+    def write(db: Session) -> m.Request:
+        now = now_utc()
+        challenge = passkeys.challenge_in(body.assertion)
+        owner = lock_owner(db, owner_id)
+        r = owners_request(db, owner.id, request_id)
+        issued = passkeys.consume(db, challenge, "approve")
+        if issued.request_id != r.id or issued.owner_id != owner.id or not issued.terms or not issued.nonce:
+            raise passkeys.refused("This challenge is for a different request.", 403)
+        key = passkeys.verify_assertion(db, s.settings, body.assertion, challenge)
+        if key.owner_id != owner.id:
+            raise passkeys.refused("This passkey belongs to another account.", 403)
+        terms = Terms.model_validate_json(issued.terms)
+        choice = next((c for c in terms.choices if c.size == (body.size or r.size)), None)
+        if choice is None:
+            sizes = ", ".join(c.size for c in terms.choices)
+            raise Refusal(422, "NOT_SMALLER", f"{body.size} cannot be approved here. Sizes: {sizes}.")
+        sweep(db, owner.id, now)
+        decisions.check(db, owner, approving(r, choice), now)
+        response = body.assertion["response"]
+        db.add(
+            m.Approval(
+                request_id=r.id,
+                owner_id=owner.id,
+                credential_id=key.credential_id,
+                size=choice.size,
+                monthly_cents=choice.monthly_cents,
+                terms=issued.terms,
+                nonce=issued.nonce,
+                challenge=challenge,
+                authenticator_data=passkeys.unb64(response["authenticatorData"]),
+                client_data_json=passkeys.unb64(response["clientDataJSON"]),
+                signature=passkeys.unb64(response["signature"]),
+            )
+        )
+        db.flush()
+        r.status, r.decided_at, r.expires_at, r.approved_by_passkey = "APPROVED", now, now + TTL, key.credential_id
+        emit(
+            db,
+            owner.id,
+            "request.approved",
+            r.id,
+            status="APPROVED",
+            kind=r.kind,
+            size=choice.size,
+            monthly_cents=choice.monthly_cents,
+            asked_size=r.size,
+        )
+        db.commit()
+        return r
+
+    r = await in_db(s, write)
+    return r
+
+
+def decline(db: Session, owner_id: UUID, request_id: UUID) -> m.Request:
+    now = now_utc()
+    owner = lock_owner(db, owner_id)
+    r = owners_request(db, owner.id, request_id)
+    sweep(db, owner.id, now)
+    decisions.check(db, owner, Decline(str(r.id)), now)
+    r.status, r.decided_at = "DECLINED", now
+    emit(db, owner.id, "request.declined", r.id, status="DECLINED", kind=r.kind, size=r.size)
+    db.commit()
+    return r
 
 
 def update_owner(db: Session, settings: Settings, owner: m.Owner, body: OwnerUpdate) -> m.Owner:

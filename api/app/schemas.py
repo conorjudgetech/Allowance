@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -143,6 +143,50 @@ class Request(BaseModel):
     expires_at: datetime | None
     decided_at: datetime | None
     resource_id: UUID | None
+
+
+class Cheaper(BaseModel):
+    size: str
+    size_label: str
+    monthly_cents: int
+    per_day_cents: int
+
+
+class Context(BaseModel):
+    request: Request
+    per_day_cents: int
+    cheaper: Cheaper | None = Field(description="The next smaller size of the same kind, if there is one.")
+    room_left_cents: int = Field(description="The agent's remaining budget, excluding this request.")
+    share_of_room_pct: int = Field(description="This request as a percentage of that budget (100 when none is left).")
+    lease_days: int
+    expires_on: date = Field(description="The day it would expire if created now (Dublin).")
+
+
+class Choice(BaseModel):
+    size: str
+    monthly_cents: int
+
+
+class Terms(BaseModel):
+    request: UUID
+    agent: UUID
+    kind: Kind
+    region: str
+    name: str
+    size: str
+    monthly_cents: int
+    choices: list[Choice]
+
+
+class ApprovalOptions(BaseModel):
+    public_key: WebAuthnJSON = Field(description="Pass to navigator.credentials.get().")
+    terms: Terms
+    expires_at: datetime = Field(description="When the request stops waiting for the owner.")
+
+
+class ApprovalIn(In):
+    assertion: WebAuthnJSON = Field(description="One of the owner's passkeys, over the approval options' challenge.")
+    size: str | None = Field(None, max_length=40, description="A smaller size of the same kind, approved instead.")
 
 
 class AskIn(In):

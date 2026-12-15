@@ -3,6 +3,7 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
+from tests.authenticator import SoftPasskey
 from tests.conftest import step_up
 
 RULES: dict[str, Any] = {
@@ -47,6 +48,15 @@ def ask(
 ) -> Any:
     body = {"kind": kind, "size": size, "name": name or f"{kind}-{uuid4().hex[:8]}", "reason": reason}
     return client.post("/v1/agent/requests", json={**body, "idempotency_key": key or uuid4().hex}, headers=agent)
+
+
+def approve(client: TestClient, request_id: str, size: str | None = None, key: SoftPasskey | None = None) -> Any:
+    r = client.post(f"/v1/requests/{request_id}/approval/options")
+    if r.status_code != 200:
+        return r
+    assertion = (key or client.passkey).get(r.json()["public_key"])  # type: ignore[attr-defined]
+    body = {"assertion": assertion, **({"size": size} if size else {})}
+    return client.post(f"/v1/requests/{request_id}/approval", json=body)
 
 
 def mine(client: TestClient, agent: dict[str, str], request_id: str) -> dict[str, Any]:

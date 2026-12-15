@@ -9,6 +9,7 @@ from allowance_rules import (
     WAITING,
     AgentPolicy,
     Decision,
+    Event,
     Outcome,
     Policy,
     Reason,
@@ -16,6 +17,7 @@ from allowance_rules import (
     Request,
     State,
     Status,
+    apply_event,
     decide,
     room,
 )
@@ -23,6 +25,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from . import models as m
+from .errors import Refusal
 
 LOOK_BACK = timedelta(hours=1)
 
@@ -105,6 +108,14 @@ def record(r: m.Request, approved_size: str | None, approved_cents: int | None) 
 def answer(db: Session, owner: m.Owner, request: Request, now: datetime) -> tuple[Decision, State]:
     state = state_for(db, owner, now)
     return decide(policy_for(db, owner), state, request, now), state
+
+
+def check(db: Session, owner: m.Owner, event: Event, now: datetime) -> None:
+    rid = getattr(event, "request_id", None)
+    state = state_for(db, owner, now, ids=[UUID(rid)] if rid else [])
+    result = apply_event(policy_for(db, owner), state, event, now)
+    if result.reason is not None:
+        raise Refusal(409, result.reason.code, result.reason.message)
 
 
 def room_left(db: Session, owner: m.Owner, agent_id: UUID, now: datetime, leave_out: UUID | None = None) -> int:

@@ -2,7 +2,34 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
 from tests.authenticator import SoftPasskey
-from tests.helpers import ask, bearer, claude, make_agent
+from tests.conftest import sign_up
+from tests.helpers import approve, ask, bearer, claude, make_agent, mine
+
+
+def test_only_the_sizes_signed_for_can_be_approved(client: TestClient, owner: SoftPasskey) -> None:
+    agent = claude(client)
+    asked = ask(client, agent, "database", "S0").json()
+    for size in ("S2", "B1"):
+        r = approve(client, asked["request_id"], size=size)
+        assert (r.status_code, r.json()["code"]) == (422, "NOT_SMALLER"), size
+    assert client.get(f"/v1/requests/{asked['request_id']}").json()["status"] == "PENDING"
+
+
+def test_declining_frees_the_room(client: TestClient, owner: SoftPasskey) -> None:
+    agent = claude(client)
+    asked = ask(client, agent, "database", "S0").json()
+    room = client.post("/v1/agent/price", json={"kind": "server", "size": "B1"}, headers=agent).json()[
+        "room_left_cents"
+    ]
+    assert room == 5000 - 1380
+    declined = client.post(f"/v1/requests/{asked['request_id']}/decline")
+    assert declined.json()["status"] == "DECLINED"
+    room = client.post("/v1/agent/price", json={"kind": "server", "size": "B1"}, headers=agent).json()[
+        "room_left_cents"
+    ]
+    assert room == 5000
+    assert mine(client, agent, asked["request_id"])["next"] == "Declined by your owner."
+    assert approve(client, asked["request_id"]).status_code == 409
 
 
 def test_the_same_key_gets_the_first_answer(client: TestClient, owner: SoftPasskey) -> None:
@@ -33,6 +60,29 @@ def test_one_agent_cannot_see_another_agents_requests(client: TestClient, owner:
     asked = ask(client, claude_key, "database", "S0").json()
     assert client.get(f"/v1/agent/requests/{asked['request_id']}", headers=codex_key).status_code == 404
     assert client.get("/v1/agent/requests/not-a-uuid", headers=codex_key).status_code == 422
+
+
+def test_an_approval_signed_for_another_request_or_replayed_is_refused(client: TestClient, owner: SoftPasskey) -> None:
+    agent = claude(client)
+    first, second = ask(client, agent, "database", "S0").json(), ask(client, agent, "database", "S0").json()
+    other = client.post(f"/v1/requests/{second['request_id']}/approval/options").json()
+    r = client.post(f"/v1/requests/{first['request_id']}/approval", json={"assertion": owner.get(other["public_key"])})
+    assert (r.status_code, r.json()["code"]) == (403, "PASSKEY_REFUSED")
+    options = client.post(f"/v1/requests/{first['request_id']}/approval/options").json()
+    signed = {"assertion": owner.get(options["public_key"])}
+    assert client.post(f"/v1/requests/{first['request_id']}/approval", json=signed).status_code == 200
+    replay = client.post(f"/v1/requests/{first['request_id']}/approval", json=signed)
+    assert replay.status_code == 401 and replay.json()["code"] == "PASSKEY_REFUSED"
+
+
+def test_another_accounts_passkey_cannot_approve(client: TestClient) -> None:
+    mallory = sign_up(client, "Mallory")
+    client.cookies.clear()
+    sign_up(client, "Alice")
+    asked = ask(client, claude(client), "database", "S0").json()
+    r = approve(client, asked["request_id"], key=mallory)
+    assert (r.status_code, r.json()["code"]) == (403, "PASSKEY_REFUSED")
+    assert client.get(f"/v1/requests/{asked['request_id']}").json()["status"] == "PENDING"
 
 
 def test_a_price_check_stores_nothing(client: TestClient, owner: SoftPasskey, app_engine: Engine) -> None:
