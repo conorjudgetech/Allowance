@@ -4,12 +4,12 @@ from allowance_rules import DUBLIN, euro, per_day
 from sqlalchemy import ColumnElement, select
 from sqlalchemy.orm import Session
 
-from . import catalogue, decisions
+from . import catalogue, decisions, money
 from . import models as m
 from .catalogue import Item
 from .errors import not_found
 from .prices import Price
-from .schemas import Agent, AgentRequest, AgentResource, Owner, Reason, Request, Rules, Size
+from .schemas import Agent, AgentRequest, AgentResource, Owner, Reason, Request, Resource, Rules, Size
 
 NEXT = {
     "PENDING": "Waiting for your owner. Call wait.",
@@ -111,6 +111,37 @@ def requests(db: Session, *where: ColumnElement[bool], limit: int = 100) -> list
             resource_id=resource_id,
         )
         for r, name, resource_id, size, cents in rows
+    ]
+
+
+def resources(db: Session, *where: ColumnElement[bool], limit: int = 100) -> list[Resource]:
+    rows = db.execute(
+        select(m.Resource, m.Agent.name)
+        .join(m.Agent, m.Agent.id == m.Resource.agent_id)
+        .where(*where)
+        .order_by(m.Resource.created_at.desc(), m.Resource.id)
+        .limit(limit)
+    ).tuples()
+    now = decisions.now_utc()
+    return [
+        Resource(
+            id=r.id,
+            request_id=r.request_id,
+            agent_id=r.agent_id,
+            agent_name=name,
+            name=r.name,
+            kind=r.kind,
+            size=r.size,
+            size_label=catalogue.label(r.kind, r.size),
+            region=r.region,
+            monthly_cents=r.monthly_cents,
+            status=r.status,
+            created_at=r.created_at,
+            released_at=r.released_at,
+            lease_until=r.lease_until,
+            cost_so_far_cents=money.cost_so_far(r, now),
+        )
+        for r, name in rows
     ]
 
 

@@ -189,6 +189,24 @@ class ApprovalIn(In):
     size: str | None = Field(None, max_length=40, description="A smaller size of the same kind, approved instead.")
 
 
+class Resource(BaseModel):
+    id: UUID
+    request_id: UUID
+    agent_id: UUID
+    agent_name: str
+    name: str
+    kind: Kind
+    size: str
+    size_label: str
+    region: str
+    monthly_cents: int
+    status: ResourceStatus
+    created_at: datetime
+    released_at: datetime | None
+    lease_until: datetime = Field(description="When it is deleted, unless kept.")
+    cost_so_far_cents: int
+
+
 class AskIn(In):
     kind: Kind
     size: str = Field(min_length=1, max_length=40, description="A size from the catalogue, such as B1 or S0.")

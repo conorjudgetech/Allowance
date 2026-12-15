@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from allowance_rules import DUBLIN
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
@@ -8,7 +9,42 @@ from app.provision import FakeProvisioner
 from app.service import Services
 from tests.authenticator import SoftPasskey
 from tests.conftest import sign_up
-from tests.helpers import approve, ask, bearer, claude, make_agent, mine, settle, unique
+from tests.helpers import approve, ask, bearer, claude, library_says, make_agent, mine, settle, unique
+
+
+def test_a_small_database_is_created_at_once(
+    client: TestClient, owner: SoftPasskey, services: Services, fake: FakeProvisioner
+) -> None:
+    agent, name = claude(client), unique("test-db")
+    r = ask(client, agent, "database", "Basic", name=name)
+    assert r.status_code == 201
+    asked = r.json()
+    assert (asked["outcome"], asked["status"], asked["monthly_cents"], asked["name"]) == (
+        "ALLOW",
+        "APPROVED",
+        450,
+        f"agt-{name}",
+    )
+    assert asked["reasons"][0]["code"] == "WITHIN_ALLOWANCE"
+    settle(services)
+    done = mine(client, agent, asked["request_id"])
+    assert done["status"] == "CREATED" and done["resource"]["status"] == "RUNNING"
+    assert done["resource"]["azure_id"] in fake.running
+    assert done["resource"]["azure_id"].endswith(
+        f"/providers/Microsoft.Sql/servers/sql-allowance-agents/databases/agt-{name}"
+    )
+    [resource] = client.get("/v1/resources").json()
+    assert (resource["name"], resource["size"], resource["size_label"], resource["status"]) == (
+        f"agt-{name}",
+        "Basic",
+        "Small database",
+        "RUNNING",
+    )
+    assert resource["agent_name"] == "Claude Code" and resource["cost_so_far_cents"] == 0
+    lease = datetime.fromisoformat(resource["lease_until"]) - datetime.now(UTC)
+    assert timedelta(days=6, hours=23) < lease <= timedelta(days=7)
+    [request] = client.get("/v1/requests").json()
+    assert (request["status"], request["resource_id"]) == ("CREATED", resource["id"])
 
 
 def test_a_database_over_the_ask_line_waits_for_your_yes(
@@ -88,6 +124,20 @@ def test_declining_frees_the_room(client: TestClient, owner: SoftPasskey) -> Non
     assert approve(client, asked["request_id"]).status_code == 409
 
 
+def test_a_leaked_key_asking_for_a_gpu_machine_is_refused_and_nothing_is_created(
+    client: TestClient, owner: SoftPasskey, fake: FakeProvisioner, services: Services
+) -> None:
+    agent = claude(client)
+    before = set(fake.running)
+    refused = ask(client, agent, "gpu", "NC24ads_A100_v4").json()
+    assert (refused["outcome"], refused["status"], refused["resource"]) == ("DENY", "DENIED", None)
+    codes = [r["code"] for r in refused["reasons"]]
+    assert codes == ["KIND_NOT_ALLOWED", "OVER_PER_RESOURCE", "OVER_AGENT_LIMIT", "OVER_OWNER_CAP"]
+    assert [r["message"] for r in refused["reasons"]] == library_says(kind="gpu", size="NC24ads_A100_v4", cents=247000)
+    settle(services)
+    assert set(fake.running) == before and client.get("/v1/resources").json() == []
+
+
 def test_the_same_key_gets_the_first_answer(client: TestClient, owner: SoftPasskey) -> None:
     agent = claude(client)
     first = ask(client, agent, "database", "Basic", key="once")
@@ -133,6 +183,26 @@ def test_a_name_already_running_fails_without_touching_it(
     assert failed["reasons"][-1] == {"code": "CREATE_FAILED", "message": f"agt-{shared} is already in use."}
     kept = mine(client, agent, first["request_id"])["resource"]
     assert (kept["status"], fake.running[kept["azure_id"]].size) == ("RUNNING", "Basic")
+
+
+def test_when_azure_fails_nothing_runs_and_the_room_is_free(
+    client: TestClient, owner: SoftPasskey, services: Services, fake: FakeProvisioner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent = claude(client)
+    why = "Azure could not create agt-nope: the subscription's quota for this region is used up."
+    monkeypatch.setattr(fake, "fail_with", why)
+    asked = ask(client, agent, "database", "Basic", name=unique("nope")).json()
+    settle(services)
+    failed = mine(client, agent, asked["request_id"])
+    assert (failed["status"], failed["resource"]["status"]) == ("FAILED", "FAILED")
+    assert failed["reasons"][-1]["message"].endswith("quota for this region is used up.")
+    assert failed["resource"]["azure_id"] not in fake.running
+    [resource] = client.get("/v1/resources").json()
+    assert resource["status"] == "FAILED"
+    room = client.post("/v1/agent/price", json={"kind": "server", "size": "B1"}, headers=agent).json()[
+        "room_left_cents"
+    ]
+    assert room == 5000
 
 
 def test_an_approval_signed_for_another_request_or_replayed_is_refused(client: TestClient, owner: SoftPasskey) -> None:
