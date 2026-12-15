@@ -38,3 +38,24 @@ def test_three_validation_layers(client: TestClient, owner: SoftPasskey) -> None
     agent = AgentPolicy("A", "A", 5000, 2000, 3000, frozenset({"server", "database"}))
     assert r.json()["errors"] == Policy(10_000, (agent,)).validate()
     assert client.get("/v1/agents").json() == []
+
+
+def test_the_owner_sees_the_cap_and_the_credit(client: TestClient, owner: SoftPasskey) -> None:
+    me = client.get("/v1/owner").json()
+    assert set(me) == {"id", "display_name", "frozen", "frozen_at", "monthly_cap_cents", "credit_cents"}
+    assert (me["display_name"], me["frozen"], me["monthly_cap_cents"], me["credit_cents"]) == (
+        "Conor",
+        False,
+        10_000,
+        13_000,
+    )
+
+
+def test_lowering_the_cap_is_free_and_raising_it_needs_face_id(client: TestClient, owner: SoftPasskey) -> None:
+    assert client.patch("/v1/owner", json={"monthly_cap_cents": 6000}).json()["monthly_cap_cents"] == 6000
+    r = client.patch("/v1/owner", json={"monthly_cap_cents": 9000})
+    assert (r.status_code, r.json()["code"]) == (403, "STEP_UP_REQUIRED")
+    r = client.patch("/v1/owner", json={"monthly_cap_cents": 9000, "assertion": step_up(client)})
+    assert r.json()["monthly_cap_cents"] == 9000
+    assert client.patch("/v1/owner", json={"credit_cents": 5000}).json()["credit_cents"] == 5000
+    assert client.patch("/v1/owner", json={"monthly_cap_cents": 100_001}).status_code == 422

@@ -1,5 +1,16 @@
 from . import models as m
-from .schemas import Agent, Rules
+from .schemas import Agent, Owner, Rules
+
+
+def owner(o: m.Owner) -> Owner:
+    return Owner(
+        id=o.id,
+        display_name=o.display_name,
+        frozen=o.frozen,
+        frozen_at=o.frozen_at,
+        monthly_cap_cents=o.monthly_cap_cents,
+        credit_cents=o.credit_cents,
+    )
 
 
 def agent(a: m.Agent) -> Agent:

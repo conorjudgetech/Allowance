@@ -49,6 +49,21 @@ class Me(BaseModel):
     passkeys: list[Passkey]
 
 
+class Owner(BaseModel):
+    id: UUID
+    display_name: str
+    frozen: bool = Field(description="True: every agent is stopped.")
+    frozen_at: datetime | None
+    monthly_cap_cents: int = Field(description="The most all agents together may run, in cents a month.")
+    credit_cents: int = Field(description="The Azure credit a month, in cents.")
+
+
+class OwnerUpdate(In):
+    monthly_cap_cents: Cents | None = None
+    credit_cents: Cents | None = None
+    assertion: WebAuthnJSON | None = Field(None, description="Needed when the cap goes up (a step-up assertion).")
+
+
 class Rules(BaseModel):
     monthly_limit_cents: Cents = Field(description="Everything it runs and waits for together, in cents a month.")
     per_resource_limit_cents: Cents = Field(description="The most for any one thing, in cents a month.")

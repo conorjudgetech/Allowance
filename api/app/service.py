@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from typing import Annotated
 from uuid import UUID, uuid4
 
-from allowance_rules import Policy
+from allowance_rules import Policy, is_tighter
 from fastapi import Depends
 from fastapi import Request as HttpRequest
 from sqlalchemy import Engine, select
@@ -13,7 +13,7 @@ from . import models as m
 from .config import Settings
 from .errors import Refusal, not_found
 from .events import emit
-from .schemas import AgentIn, Rules
+from .schemas import AgentIn, OwnerUpdate, Rules
 
 
 @dataclass
@@ -31,11 +31,30 @@ def get_services(request: HttpRequest) -> Services:
 Svc = Annotated[Services, Depends(get_services)]
 
 
+def lock_owner(db: Session, owner_id: UUID) -> m.Owner:
+    query = select(m.Owner).where(m.Owner.id == owner_id).with_for_update().execution_options(populate_existing=True)
+    return db.scalars(query).one()
+
+
 def owned_agent(db: Session, owner_id: UUID, agent_id: UUID) -> m.Agent:
     agent = db.get(m.Agent, agent_id)
     if agent is None or agent.owner_id != owner_id or agent.archived_at is not None:
         raise not_found("agent")
     return agent
+
+
+def update_owner(db: Session, settings: Settings, owner: m.Owner, body: OwnerUpdate) -> m.Owner:
+    owner = lock_owner(db, owner.id)
+    if body.monthly_cap_cents is not None:
+        new = decisions.policy_for(db, owner, cap=body.monthly_cap_cents)
+        if not is_tighter(decisions.policy_for(db, owner), new):
+            passkeys.step_up(db, settings, owner, body.assertion, "Raising the cap")
+        owner.monthly_cap_cents = body.monthly_cap_cents
+    if body.credit_cents is not None:
+        owner.credit_cents = body.credit_cents
+    emit(db, owner.id, "owner.updated", monthly_cap_cents=owner.monthly_cap_cents, credit_cents=owner.credit_cents)
+    db.commit()
+    return owner
 
 
 def checked_rules(db: Session, owner: m.Owner, agent_id: UUID, name: str, rules: Rules) -> Policy:
