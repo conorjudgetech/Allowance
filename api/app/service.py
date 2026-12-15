@@ -13,6 +13,7 @@ from . import models as m
 from .config import Settings
 from .errors import Refusal, not_found
 from .events import emit
+from .prices import PriceList
 from .schemas import AgentIn, OwnerUpdate, Rules, RulesIn
 
 
@@ -21,6 +22,7 @@ class Services:
     settings: Settings
     engine: Engine
     sessions: sessionmaker[Session]
+    prices: PriceList
 
 
 def get_services(request: HttpRequest) -> Services:

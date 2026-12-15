@@ -15,6 +15,7 @@ class Settings:
     web_origin: str = "http://localhost:5173"
     rp_id: str = "localhost"
     public_api_url: str = "http://localhost:8000"
+    agent_region: str = "northeurope"
     credit_cents: int = 13_000
     db_pool_size: int = 3
     db_max_overflow: int = 2

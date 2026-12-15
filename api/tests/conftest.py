@@ -19,8 +19,10 @@ from sqlalchemy.engine import make_url
 
 from app.config import Settings
 from app.main import create_app
+from app.prices import AzurePrices, PriceList
 from app.service import Services
 from tests.authenticator import ORIGIN, SoftPasskey
+from tests.azure_prices import FakePriceList
 
 ROOT = Path(__file__).parents[1]
 ROLES = ("allowance_owner", "allowance_app")
@@ -124,9 +126,15 @@ def settings(database: dict[str, str]) -> Settings:
     )
 
 
+def with_fakes(app: FastAPI, azure: FakePriceList | None = None) -> FastAPI:
+    s: Services = app.state.services
+    s.prices = PriceList(s.sessions, AzurePrices((azure or FakePriceList()).client(), s.settings.agent_region))
+    return app
+
+
 @pytest.fixture(scope="session")
 def app(settings: Settings) -> FastAPI:
-    return create_app(settings)
+    return with_fakes(create_app(settings))
 
 
 @pytest.fixture(scope="session")

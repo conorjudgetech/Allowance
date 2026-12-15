@@ -59,6 +59,17 @@ CREATE TABLE agents (
 CREATE UNIQUE INDEX agents_live_token ON agents (token_hash) WHERE archived_at IS NULL;
 CREATE UNIQUE INDEX agents_live_name ON agents (owner_id, name) WHERE archived_at IS NULL;
 
+CREATE TABLE prices (
+    region        text NOT NULL,
+    kind          text NOT NULL,
+    size          text NOT NULL,
+    monthly_cents bigint NOT NULL CHECK (monthly_cents > 0),
+    hourly_micro  bigint NOT NULL CHECK (hourly_micro > 0),
+    source        text NOT NULL CHECK (source IN ('azure', 'approximate')),
+    checked_at    timestamptz NOT NULL,
+    PRIMARY KEY (region, kind, size)
+);
+
 CREATE TABLE events (
     id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     owner_id   uuid NOT NULL REFERENCES owners,
@@ -68,7 +79,7 @@ CREATE TABLE events (
     created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX events_owner_kind ON events (owner_id, kind);
-GRANT SELECT, INSERT, UPDATE ON owners, agents TO allowance_app;
+GRANT SELECT, INSERT, UPDATE ON owners, agents, prices TO allowance_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON passkeys, sessions, challenges TO allowance_app;
 GRANT SELECT, INSERT ON events TO allowance_app;
 GRANT SELECT ON alembic_version TO allowance_app;

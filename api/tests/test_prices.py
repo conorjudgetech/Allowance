@@ -1,12 +1,14 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
+from uuid import uuid4
 
 import anyio
+import httpx
 import pytest
 
 from app import catalogue
-from app.prices import AzurePrices, Price, StaticPrices
+from app.prices import AzurePrices, Price, PriceList, StaticPrices
 from app.service import Services
 from tests.azure_prices import NCAS, PAGES, FakePriceList, meter
 
@@ -16,6 +18,14 @@ T0 = datetime(2026, 12, 14, 9, 0, tzinfo=UTC)
 def item(size: str) -> catalogue.Item:
     found = next(i for i in catalogue.CATALOGUE if i.size == size)
     return found
+
+
+def prices(services: Services, azure: FakePriceList) -> PriceList:
+    return PriceList(services.sessions, AzurePrices(azure.client(), f"test{uuid4().hex[:12]}"))
+
+
+def look_up(price_list: PriceList, size: str, at: datetime = T0) -> Price:
+    return anyio.run(price_list.price, item(size), at)
 
 
 def test_the_query_names_the_service_region_size_and_pay_as_you_go(services: Services) -> None:
@@ -80,6 +90,46 @@ def test_an_app_service_plan_must_say_linux() -> None:
     assert AzurePrices.meter(item("B1"), windows, T0) is None
     linux = meter("0.017", "1 Hour", "B1", "Azure App Service Basic Plan - Linux")
     assert AzurePrices.meter(item("B1"), linux, T0) == Price(1241, 17_000, "azure", T0)
+
+
+def test_prices_are_kept_for_a_day(services: Services) -> None:
+    azure = FakePriceList()
+    price_list = prices(services, azure)
+    assert look_up(price_list, "S0").source == "azure" and azure.calls == 1
+    assert look_up(price_list, "S0", T0 + timedelta(hours=23, minutes=59)).checked_at == T0
+    assert azure.calls == 1
+    assert look_up(price_list, "S0", T0 + timedelta(hours=24)).checked_at == T0 + timedelta(hours=24)
+    assert azure.calls == 2
+
+
+def test_when_the_list_cannot_be_read_the_price_is_approximate_for_an_hour(services: Services) -> None:
+    azure = FakePriceList()
+    azure.down = True
+    price_list = prices(services, azure)
+    assert look_up(price_list, "S0") == StaticPrices().price(item("S0")) == Price(1380, 18_904, "approximate", None)
+    calls = azure.calls
+    look_up(price_list, "S0", T0 + timedelta(minutes=59))
+    assert azure.calls == calls
+    azure.down = False
+    assert look_up(price_list, "S0", T0 + timedelta(hours=1)).source == "azure"
+
+
+def test_when_the_list_has_no_meter_the_price_is_approximate(services: Services) -> None:
+    price_list = prices(services, FakePriceList({"S0": [[]]}))
+    assert look_up(price_list, "S0").source == "approximate"
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx.Response(200, text="<html>not JSON</html>"),
+        httpx.Response(200, json={"Items": [], "NextPageLink": "https://attacker.example/api/retail/prices"}),
+    ],
+)
+def test_a_strange_answer_is_never_trusted(services: Services, answer: httpx.Response) -> None:
+    azure = httpx.AsyncClient(transport=httpx.MockTransport(lambda request: answer))
+    price_list = PriceList(services.sessions, AzurePrices(azure, f"test{uuid4().hex[:12]}"))
+    assert look_up(price_list, "B1").source == "approximate"
 
 
 def test_the_static_table_prices_every_size() -> None:

@@ -1,5 +1,23 @@
+from allowance_rules import per_day
+
 from . import models as m
-from .schemas import Agent, Owner, Rules
+from .catalogue import Item
+from .prices import Price
+from .schemas import Agent, Owner, Rules, Size
+
+
+def size(item: Item, price: Price) -> Size:
+    return Size(
+        kind=item.kind,
+        size=item.size,
+        label=item.label,
+        specs=item.specs,
+        monthly_cents=price.monthly_cents,
+        per_day_cents=per_day(price.monthly_cents),
+        hourly_micro=price.hourly_micro,
+        price_source=price.source,
+        price_checked_at=price.checked_at,
+    )
 
 
 def owner(o: m.Owner) -> Owner:

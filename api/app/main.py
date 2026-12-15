@@ -3,6 +3,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+import httpx
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from fastapi import FastAPI, Request
@@ -17,7 +18,8 @@ from . import __version__
 from .config import Settings
 from .db import make_engine
 from .errors import ERRORS, Refusal, refused_by_database
-from .routers import agents, auth, misc, owner
+from .prices import AzurePrices, PriceList
+from .routers import agents, auth, misc, owner, resources
 from .schemas import Problem
 from .service import Services
 
@@ -28,7 +30,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     engine = make_engine(settings.sqlalchemy_url, settings.db_pool_size, settings.db_max_overflow)
     sessions = sessionmaker(engine, expire_on_commit=False)
-    services = Services(settings=settings, engine=engine, sessions=sessions)
+    services = Services(
+        settings=settings,
+        engine=engine,
+        sessions=sessions,
+        prices=PriceList(sessions, AzurePrices(httpx.AsyncClient(timeout=10), settings.agent_region)),
+    )
     app = FastAPI(title="Allowance API", version=__version__, responses=ERRORS)
     app.state.services = services
     plain_logs()
@@ -40,7 +47,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    for module in (auth, owner, agents, misc):
+    for module in (auth, owner, agents, resources, misc):
         app.include_router(module.router)
     app.add_exception_handler(Refusal, _refusal)
     app.add_exception_handler(RequestValidationError, _invalid)

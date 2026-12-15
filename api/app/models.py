@@ -101,6 +101,17 @@ class Agent(Base):
     archived_at: Mapped[datetime | None]
 
 
+class PriceRow(Base):
+    __tablename__ = "prices"
+    region: Mapped[str] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(primary_key=True)
+    size: Mapped[str] = mapped_column(primary_key=True)
+    monthly_cents: Mapped[int]
+    hourly_micro: Mapped[int]
+    source: Mapped[str]
+    checked_at: Mapped[datetime]
+
+
 class Event(Base):
     __tablename__ = "events"
     __table_args__ = (Index("events_owner_kind", "owner_id", "kind"),)
