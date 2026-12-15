@@ -45,6 +45,10 @@ class RegisterIn(CredentialIn):
     assertion: WebAuthnJSON | None = Field(None, description="Needed when signed in: adding a passkey (step-up).")
 
 
+class StepUpIn(In):
+    assertion: WebAuthnJSON | None = Field(None, description="A passkey check for this action.")
+
+
 class Passkey(BaseModel):
     id: str
     created_at: datetime

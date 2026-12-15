@@ -1,8 +1,10 @@
+from typing import Any
+
 from allowance_rules import AgentPolicy, Policy
 from fastapi.testclient import TestClient
 
 from tests.authenticator import SoftPasskey
-from tests.conftest import step_up
+from tests.conftest import sign_up, step_up
 from tests.helpers import RULES, ask, bearer, make_agent
 
 
@@ -88,6 +90,22 @@ def test_removing_an_agent_stops_its_key_and_cancels_what_waits(client: TestClie
     assert client.get("/v1/agents").json() == [] and client.get(f"/v1/agents/{agent['id']}").status_code == 404
     assert client.delete(f"/v1/agents/{agent['id']}").status_code == 404
     make_agent(client)
+
+
+def test_another_owners_agent_does_not_exist_for_you(client: TestClient, owner: SoftPasskey) -> None:
+    agent = make_agent(client)
+    client.cookies.clear()
+    sign_up(client, "Someone else")
+    calls: list[tuple[str, str, Any]] = [
+        ("GET", "", None),
+        ("PATCH", "", {"name": "Mine"}),
+        ("DELETE", "", None),
+        ("POST", "/token", None),
+        ("PUT", "/rules", RULES),
+        ("POST", "/resume", {"assertion": None}),
+    ]
+    for method, path, body in calls:
+        assert client.request(method, f"/v1/agents/{agent['id']}{path}", json=body).status_code == 404, path
 
 
 def test_the_owner_sees_the_cap_and_the_credit(client: TestClient, owner: SoftPasskey) -> None:

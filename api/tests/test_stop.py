@@ -9,9 +9,11 @@ from tests.conftest import Hold, step_up
 from tests.helpers import (
     approve,
     ask,
+    bearer,
     claude,
     library_refuses_creating_while_stopped,
     library_says,
+    make_agent,
     mine,
     settle,
     unique,
@@ -107,3 +109,52 @@ def test_what_is_being_created_when_you_stop_is_deleted(
     assert (failed["status"], failed["resource"]["status"]) == ("FAILED", "FAILED")
     assert failed["resource"]["azure_id"] not in fake.running
     assert failed["reasons"][-1]["message"] == library_refuses_creating_while_stopped()
+
+
+def test_an_agent_stuck_in_a_loop_is_paused_on_the_third_ask(
+    client: TestClient, owner: SoftPasskey, services: Services
+) -> None:
+    agent = claude(client)
+    made = []
+    for i in (1, 2):
+        made.append(ask(client, agent, "database", "Basic", name=unique(f"loop-{i}")).json())
+        settle(services)
+    third = ask(client, agent, "database", "Basic", name=unique("loop-3")).json()
+    assert [made[0]["outcome"], made[1]["outcome"], third["outcome"]] == ["ALLOW", "ALLOW", "DENY"]
+    assert [r["code"] for r in third["reasons"]] == ["LOOP"]
+    assert [mine(client, agent, r["request_id"])["status"] for r in made] == ["CREATED", "CREATED"]
+    [claude_code] = client.get("/v1/agents").json()
+    assert claude_code["paused"] is True
+    assert claude_code["paused_reason"] == (
+        "Claude Code asked for the same database 3 times in 1 minute. It looks stuck, so it's paused."
+    )
+    paused = ask(client, agent, "server", "B1").json()
+    assert paused["outcome"] == "DENY" and "AGENT_PAUSED" in [r["code"] for r in paused["reasons"]]
+    fourth = ask(client, agent, "database", "Basic", name=unique("loop-4")).json()
+    assert [r["code"] for r in fourth["reasons"]] == ["AGENT_PAUSED", "LOOP"]
+    assert client.get("/v1/agents").json()[0]["paused_reason"] == claude_code["paused_reason"]
+    r = client.post(f"/v1/agents/{claude_code['id']}/resume", json={})
+    assert (r.status_code, r.json()["code"]) == (403, "STEP_UP_REQUIRED")
+    r = client.post(f"/v1/agents/{claude_code['id']}/resume", json={"assertion": step_up(client)})
+    assert (r.json()["paused"], r.json()["paused_reason"]) == (False, None)
+    assert ask(client, agent, "database", "S0").json()["outcome"] == "ASK"
+
+
+def test_a_loop_is_counted_per_agent_and_per_size(client: TestClient, owner: SoftPasskey) -> None:
+    agent, codex = claude(client), bearer(client, make_agent(client, "Codex")["id"])
+    for size in ("Basic", "Basic", "S0", "S0"):
+        assert ask(client, agent, "database", size).json()["outcome"] != "DENY"
+    assert ask(client, codex, "database", "Basic").json()["outcome"] == "ALLOW"
+    assert ask(client, agent, "database", "Basic").json()["reasons"][0]["code"] == "LOOP"
+
+
+def test_what_a_paused_agent_was_having_created_is_not_created(
+    client: TestClient, owner: SoftPasskey, services: Services, fake: FakeProvisioner, hold: Hold
+) -> None:
+    agent = claude(client)
+    in_flight = [ask(client, agent, "database", "Basic", name=unique("rush")).json() for _ in (1, 2, 3)]
+    assert in_flight[2]["reasons"][0]["code"] == "LOOP"
+    hold.release()
+    settle(services)
+    assert [mine(client, agent, r["request_id"])["status"] for r in in_flight] == ["FAILED", "FAILED", "DENIED"]
+    assert not {r["request_id"] for r in in_flight} & {str(spec.request_id) for spec in fake.running.values()}

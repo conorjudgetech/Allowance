@@ -6,7 +6,7 @@ from .. import decisions, service, views
 from ..auth import CurrentOwner
 from ..db import Db
 from ..events import emit
-from ..schemas import Agent, AgentIn, AgentKey, AgentUpdate, Rules, RulesIn
+from ..schemas import Agent, AgentIn, AgentKey, AgentUpdate, Rules, RulesIn, StepUpIn
 from ..service import Svc
 
 router = APIRouter(tags=["agents"])
@@ -53,3 +53,8 @@ def new_key(agent_id: UUID, db: Db, s: Svc, owner: CurrentOwner) -> AgentKey:
 @router.put("/v1/agents/{agent_id}/rules", tags=["rules"], summary="Replace an agent's rules")
 def put_rules(agent_id: UUID, body: RulesIn, db: Db, s: Svc, owner: CurrentOwner) -> Rules:
     return views.agent(service.put_rules(db, s.settings, owner, agent_id, body)).rules
+
+
+@router.post("/v1/agents/{agent_id}/resume", summary="Resume a paused agent")
+def resume(agent_id: UUID, body: StepUpIn, db: Db, s: Svc, owner: CurrentOwner) -> Agent:
+    return views.agent(service.resume(db, s.settings, owner, agent_id, body.assertion))

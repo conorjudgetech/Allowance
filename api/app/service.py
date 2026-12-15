@@ -3,6 +3,7 @@ import contextlib
 import hashlib
 import json
 import logging
+import math
 import re
 import secrets
 from collections.abc import Callable
@@ -12,8 +13,22 @@ from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
 import anyio
-from allowance_rules import STATUS_FOR, TTL, Approve, Created, Decline, Keep, Policy, Released, is_tighter
+from allowance_rules import (
+    STATUS_FOR,
+    TTL,
+    Approve,
+    Created,
+    Decline,
+    Keep,
+    Policy,
+    Released,
+    Resume,
+    State,
+    is_tighter,
+    similar_asks,
+)
 from allowance_rules import Request as Ask
+from allowance_rules.engine import count
 from fastapi import Depends
 from fastapi import Request as HttpRequest
 from sqlalchemy import Engine, exists, func, select, update
@@ -23,7 +38,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from . import catalogue, decisions, money, passkeys, views
 from . import models as m
 from .auth import digest, new_token
-from .catalogue import Item
+from .catalogue import WORD, Item
 from .config import Settings
 from .decisions import now_utc
 from .errors import Refusal, not_found, refused_by_database
@@ -176,7 +191,7 @@ async def ask(s: Services, agent_id: UUID, body: AskIn) -> tuple[m.Request, bool
             body.idempotency_key,
             reason=body.reason,
         )
-        decision, _ = decisions.answer(db, owner, request, now)
+        decision, state = decisions.answer(db, owner, request, now)
         status = STATUS_FOR[decision.outcome].value
         row = m.Request(
             owner_id=owner.id,
@@ -210,6 +225,10 @@ async def ask(s: Services, agent_id: UUID, body: AskIn) -> tuple[m.Request, bool
             size=row.size,
             monthly_cents=row.monthly_cents,
         )
+        if agent.paused_at is None and any(r.code == "LOOP" for r in decision.reasons):
+            words = stuck(state, agent, item, now)
+            agent.paused_at, agent.paused_reason = now, words
+            emit(db, owner.id, "agent.paused", agent_id=agent.id, reason=words)
         db.commit()
         return row, False
 
@@ -217,6 +236,21 @@ async def ask(s: Services, agent_id: UUID, body: AskIn) -> tuple[m.Request, bool
     if not repeat and row.status == "APPROVED":
         s.tasks.start(create, s, row.id)
     return row, repeat
+
+
+def stuck(state: State, agent: m.Agent, item: Item, now: datetime) -> str:
+    policy = decisions.agent_policy(agent.id, agent.name, agent)
+    times = [
+        r.created_at
+        for r in state.records.values()
+        if r.request.agent_id == policy.agent_id
+        and (r.request.kind, r.request.size) == (item.kind, item.size)
+        and now - policy.loop_window < r.created_at
+    ]
+    n = similar_asks(state, policy, item.kind, item.size, now) + 1
+    minutes = max(1, math.ceil((now - min(times, default=now)).total_seconds() / 60))
+    what = f"the same {WORD[item.kind]} {n} times in {count(minutes, 'minute')}"
+    return f"{agent.name} asked for {what}. It looks stuck, so it's paused."
 
 
 async def price_check(s: Services, agent_id: UUID, body: PriceIn) -> PriceCheck:
@@ -633,6 +667,18 @@ def put_rules(db: Session, settings: Settings, owner: m.Owner, agent_id: UUID, b
     for column, value in rules_columns(rules).items():
         setattr(agent, column, value)
     emit(db, owner.id, "rules.changed", agent_id=agent.id)
+    db.commit()
+    return agent
+
+
+def resume(
+    db: Session, settings: Settings, owner: m.Owner, agent_id: UUID, assertion: dict[str, Any] | None
+) -> m.Agent:
+    agent = owned_agent(db, owner.id, agent_id)
+    passkeys.step_up(db, settings, owner, assertion, f"Resuming {agent.name}")
+    decisions.check(db, owner, Resume(str(agent.id)), now_utc())
+    agent.paused_at = agent.paused_reason = None
+    emit(db, owner.id, "agent.resumed", agent_id=agent.id)
     db.commit()
     return agent
 

@@ -98,6 +98,19 @@ def test_approve_the_smaller_one(client: TestClient, owner: SoftPasskey, service
     assert price["room_left_cents"] == 5000 - 450
 
 
+def test_an_ask_approved_smaller_counts_as_what_was_asked_for_the_loop(
+    client: TestClient, owner: SoftPasskey, services: Services
+) -> None:
+    agent = claude(client)
+    asked = ask(client, agent, "database", "S0", name=unique("staging")).json()
+    assert approve(client, asked["request_id"], size="Basic").status_code == 200
+    settle(services)
+    for name in ("one", "two"):
+        again = ask(client, agent, "database", "Basic", name=unique(name)).json()
+        assert again["outcome"] == "ALLOW", again
+        settle(services)
+
+
 def test_only_the_sizes_signed_for_can_be_approved(client: TestClient, owner: SoftPasskey) -> None:
     agent = claude(client)
     asked = ask(client, agent, "database", "S0").json()
