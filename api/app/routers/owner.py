@@ -1,9 +1,16 @@
+from uuid import UUID
+
+import anyio
 from fastapi import APIRouter
+from sqlalchemy import delete, select
 
 from .. import service, views
-from ..auth import CurrentOwner
+from ..auth import CurrentDevice, CurrentOwner, digest, new_token
 from ..db import Db
-from ..schemas import FreezeIn, Owner, OwnerUpdate
+from ..decisions import now_utc
+from ..errors import not_found
+from ..models import DeviceRow
+from ..schemas import Device, DeviceIn, DeviceToken, FreezeIn, Owner, OwnerUpdate, Stopped
 from ..service import Svc, in_db
 
 router = APIRouter()
@@ -24,3 +31,43 @@ async def set_freeze(body: FreezeIn, s: Svc, owner: CurrentOwner) -> Owner:
     if body.frozen:
         return views.owner(await service.stop(s, owner.id, "phone"))
     return views.owner(await in_db(s, lambda db: service.restart(db, s.settings, owner.id, body.assertion)))
+
+
+def device_view(d: DeviceRow) -> Device:
+    return Device(id=d.id, name=d.name, created_at=d.created_at, last_seen_at=d.last_seen_at)
+
+
+@router.get("/v1/devices", tags=["devices"], summary="List stop buttons")
+def list_devices(db: Db, owner: CurrentOwner) -> list[Device]:
+    rows = db.scalars(select(DeviceRow).where(DeviceRow.owner_id == owner.id).order_by(DeviceRow.created_at))
+    return [device_view(d) for d in rows]
+
+
+@router.post("/v1/devices", status_code=201, tags=["devices"], summary="Add a stop button")
+def create_device(body: DeviceIn, db: Db, owner: CurrentOwner) -> DeviceToken:
+    token = new_token("dev_")
+    device = DeviceRow(owner_id=owner.id, name=body.name, token_hash=digest(token))
+    db.add(device)
+    db.commit()
+    return DeviceToken(device=device_view(device), token=token)
+
+
+@router.delete("/v1/devices/{device_id}", status_code=204, tags=["devices"], summary="Remove a stop button")
+def delete_device(device_id: UUID, db: Db, owner: CurrentOwner) -> None:
+    mine = (DeviceRow.id == device_id, DeviceRow.owner_id == owner.id)
+    if db.scalars(delete(DeviceRow).where(*mine).returning(DeviceRow.id)).first() is None:
+        raise not_found("stop button")
+    db.commit()
+
+
+@router.post("/v1/device/stop", tags=["devices"], summary="Stop every agent from a stop button")
+async def device_stop(s: Svc, device: CurrentDevice) -> Stopped:
+    await anyio.to_thread.run_sync(touch, s, device.id)
+    owner = await service.stop(s, device.owner_id, "button")
+    return Stopped(frozen=owner.frozen, frozen_at=owner.frozen_at)
+
+
+def touch(s: service.Services, device_id: UUID) -> None:
+    with s.sessions() as db:
+        db.get_one(DeviceRow, device_id).last_seen_at = now_utc()
+        db.commit()

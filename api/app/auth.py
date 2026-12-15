@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from .db import Db
 from .errors import Refusal
-from .models import Agent, Owner, SessionRow
+from .models import Agent, DeviceRow, Owner, SessionRow
 
 # See also: https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie#cookie_prefixes
 COOKIE = "__Host-session"
@@ -84,6 +84,18 @@ def current_agent(db: Db, creds: HTTPAuthorizationCredentials | None = Security(
     return agent
 
 
+def device_for_token(db: Session, token: str) -> DeviceRow | None:
+    return db.scalars(select(DeviceRow).where(DeviceRow.token_hash == digest(token))).one_or_none()
+
+
+def current_device(db: Db, creds: HTTPAuthorizationCredentials | None = Security(bearer)) -> DeviceRow:
+    device = device_for_token(db, creds.credentials) if creds else None
+    if device is None:
+        raise Refusal(401, "TOKEN", "Missing or invalid device key.", headers=CHALLENGE)
+    return device
+
+
 OptionalOwner = Annotated[Owner | None, Depends(optional_owner)]
 CurrentOwner = Annotated[Owner, Depends(current_owner)]
 CurrentAgent = Annotated[Agent, Depends(current_agent)]
+CurrentDevice = Annotated[DeviceRow, Depends(current_device)]

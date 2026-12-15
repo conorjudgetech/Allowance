@@ -78,6 +78,11 @@ class FreezeIn(In):
     assertion: WebAuthnJSON | None = Field(None, description="Needed to restart (a step-up assertion).")
 
 
+class Stopped(BaseModel):
+    frozen: bool
+    frozen_at: datetime | None
+
+
 class Rules(BaseModel):
     monthly_limit_cents: Cents = Field(description="Everything it runs and waits for together, in cents a month.")
     per_resource_limit_cents: Cents = Field(description="The most for any one thing, in cents a month.")
@@ -257,6 +262,22 @@ class AgentRequest(BaseModel):
     expires_at: datetime | None
     resource: AgentResource | None = Field(description="What was created; a smaller size if the owner chose one.")
     next: str = Field(description="What to do now.")
+
+
+class DeviceIn(In):
+    name: Name
+
+
+class Device(BaseModel):
+    id: UUID
+    name: str
+    created_at: datetime
+    last_seen_at: datetime | None
+
+
+class DeviceToken(BaseModel):
+    device: Device
+    token: str = Field(description="Shown once. It can stop everything, never restart.")
 
 
 class Health(BaseModel):

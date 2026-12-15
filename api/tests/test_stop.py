@@ -67,6 +67,33 @@ def test_a_used_step_up_cannot_be_used_again(client: TestClient, owner: SoftPass
     assert client.put("/v1/owner/freeze", json={"frozen": False, "assertion": assertion}).status_code == 401
 
 
+def test_the_stop_button_stops_everything_and_can_never_restart(
+    client: TestClient, owner: SoftPasskey, services: Services, fake: FakeProvisioner
+) -> None:
+    agent = claude(client)
+    made = running_pair(client, services, agent)
+    created = client.post("/v1/devices", json={"name": "Raspberry Pi"})
+    assert created.status_code == 201
+    device, token = created.json()["device"], created.json()["token"]
+    assert token.startswith("dev_") and set(device) == {"id", "name", "created_at", "last_seen_at"}
+    pi = {"Authorization": f"Bearer {token}"}
+    cookies = dict(client.cookies)
+    client.cookies.clear()
+    r = client.post("/v1/device/stop", headers=pi)
+    assert r.status_code == 200 and r.json()["frozen"] is True
+    settle(services)
+    assert not {m["azure_id"] for m in made} & set(fake.running)
+    assert client.put("/v1/owner/freeze", json={"frozen": False}, headers=pi).status_code == 401
+    assert client.get("/v1/agent/resources", headers=pi).status_code == 401
+    client.cookies.update(cookies)
+    assert client.get("/v1/owner").json()["frozen"] is True
+    [listed] = client.get("/v1/devices").json()
+    assert listed["name"] == "Raspberry Pi" and listed["last_seen_at"]
+    assert client.delete(f"/v1/devices/{device['id']}").status_code == 204
+    assert client.post("/v1/device/stop", headers=pi).status_code == 401
+    assert client.delete(f"/v1/devices/{device['id']}").status_code == 404
+
+
 def test_what_is_being_created_when_you_stop_is_deleted(
     client: TestClient, owner: SoftPasskey, services: Services, fake: FakeProvisioner, hold: Hold
 ) -> None:

@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
 
-from tests.authenticator import SoftPasskey
+from tests.authenticator import ORIGIN, SoftPasskey
 from tests.conftest import sign_up, step_up
 
 
@@ -88,3 +88,21 @@ def test_sign_out_and_no_deleting_the_account_with_a_cookie(client: TestClient) 
 def test_unknown_fields_and_bad_names_are_refused_by_the_schema(client: TestClient) -> None:
     r = client.post("/v1/auth/register/options", json={"display_name": "", "admin": True})
     assert r.status_code == 422 and r.json()["code"] == "INVALID_INPUT" and len(r.json()["errors"]) == 2
+
+
+def test_with_your_session_only_the_web_app_changes_anything(client: TestClient) -> None:
+    sign_up(client)
+    sibling = {"Origin": "https://blog.app.localhost"}
+    for method, path, body in (
+        ("PUT", "/v1/owner/freeze", {"frozen": True}),
+        ("POST", "/v1/devices", {"name": "Pi"}),
+        ("POST", "/v1/auth/step-up/options", None),
+        ("POST", "/v1/auth/logout", None),
+    ):
+        r = client.request(method, path, json=body, headers=sibling)
+        assert (r.status_code, r.json()["code"]) == (403, "ORIGIN"), path
+    assert client.get("/v1/owner", headers=sibling).json()["frozen"] is False
+    assert client.put("/v1/owner/freeze", json={"frozen": True}, headers={"Origin": ORIGIN}).status_code == 200
+    docs = {"Origin": "http://localhost:8000"}
+    assert client.post("/v1/devices", json={"name": "Pi"}, headers=docs).status_code == 201
+    assert client.post("/v1/auth/logout").status_code == 204
