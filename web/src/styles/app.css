@@ -841,6 +841,111 @@ dialog.sheet::backdrop {
   color: var(--ink-2);
 }
 
+.display {
+  height: 100dvh;
+  padding: 28px 40px 32px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 420px;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 20px 28px;
+}
+.display .top,
+.display .halt {
+  grid-column: 1 / -1;
+}
+.display .top {
+  padding: 0;
+}
+.display .brand {
+  font-size: 28px;
+}
+.display .clock {
+  font-size: 20px;
+  color: var(--ink-2);
+}
+.display .card {
+  margin-top: 0;
+}
+.display .main {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 20px;
+}
+.display .use {
+  padding: 28px 36px 32px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.display .use .head {
+  font-size: 24px;
+  line-height: 30px;
+}
+.display .figure {
+  margin-top: 8px;
+  font-size: min(12vw, 148px);
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.display .bar {
+  height: 14px;
+  margin-top: 24px;
+}
+.display .use .under {
+  margin-top: 16px;
+  font-size: 24px;
+  line-height: 30px;
+}
+.display .halves {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+.display .mini {
+  padding: 22px 28px 24px;
+}
+.display .mini h2 {
+  font-size: 17px;
+  font-weight: 400;
+  color: var(--ink-2);
+}
+.display .mini p {
+  margin-top: 6px;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 28px;
+}
+.display .mini p small {
+  display: block;
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 22px;
+  color: var(--ink-2);
+}
+.display .latest {
+  padding: 0 18px 4px;
+  overflow: hidden;
+}
+.display .latest h2 {
+  padding: 22px 4px 8px;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 28px;
+}
+.display .latest .list {
+  padding: 0;
+}
+.display .halt {
+  padding: 16px 28px;
+  background: var(--red);
+  color: #fff;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 30px;
+  border-radius: 24px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

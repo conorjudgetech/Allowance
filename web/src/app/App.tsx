@@ -2,29 +2,36 @@ import { useEffect } from 'react'
 import { api } from '../api/client'
 import { connectLive, onLive, useLive } from '../api/live'
 import { Tabs } from '../components/parts'
-import { navigate, usePath } from './router'
+import { navigate, useDisplay, usePath } from './router'
 import { AddAgent, AgentPage } from './Agent'
 import { Agents } from './Agents'
 import { Home } from './Home'
 import { openedByItself, RequestSheet } from './Request'
 import { ResourcePage, Resources } from './Resources'
-import { Spending } from './Spending'
+import { Display, Spending } from './Spending'
 import { Welcome } from './Welcome'
 
 export function App() {
   const me = useLive(api.me, 'me')
   const path = usePath()
+  const display = useDisplay() && path === '/spending'
   const who = me.data?.id
   useEffect(() => (who ? connectLive() : undefined), [who])
   useEffect(
     () =>
-      onLive((e) => {
-        if (e.kind === 'request.created' && e.request_id && (e.status === 'PENDING' || e.outcome === 'ASK')) {
-          openedByItself.add(e.request_id)
-          navigate(`/requests/${e.request_id}`)
-        }
-      }),
-    [],
+      display
+        ? undefined
+        : onLive((e) => {
+            if (
+              e.kind === 'request.created' &&
+              e.request_id &&
+              (e.status === 'PENDING' || e.outcome === 'ASK')
+            ) {
+              openedByItself.add(e.request_id)
+              navigate(`/requests/${e.request_id}`)
+            }
+          }),
+    [display],
   )
   if (!me.data)
     return me.error?.status === 401 ? (
@@ -35,6 +42,7 @@ export function App() {
       </main>
     )
   const [, page = '', id] = path.split('/')
+  if (display) return <Display />
   const asked = (page === 'requests' || page === 'approve') && id
   const screen =
     page === 'resources' ? (

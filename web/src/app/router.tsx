@@ -13,6 +13,8 @@ export function navigate(to: string) {
 const subscribe = (fn: () => void) => (listeners.add(fn), () => void listeners.delete(fn))
 // See also: https://react.dev/reference/react/useSyncExternalStore#subscribing-to-a-browser-api
 export const usePath = () => useSyncExternalStore(subscribe, () => location.pathname)
+export const useDisplay = () =>
+  useSyncExternalStore(subscribe, () => new URLSearchParams(location.search).get('display') === '1')
 
 export function Link({ to, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement> & { to: string }) {
   return (
