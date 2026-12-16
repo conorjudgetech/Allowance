@@ -1,0 +1,24 @@
+name: pi-ci
+on:
+  push:
+    paths: ["pi/**", ".github/workflows/pi-ci.yml"]
+  pull_request:
+    paths: ["pi/**", ".github/workflows/pi-ci.yml"]
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: pi
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e
+        with:
+          version: "0.13.15"
+          working-directory: pi
+      - run: uv sync
+      - run: uv run ruff check
+      - run: uv run ruff format --check
+      - run: uv run pytest -q

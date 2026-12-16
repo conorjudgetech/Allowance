@@ -1,0 +1,88 @@
+import json
+import socket
+import threading
+from collections.abc import Callable
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+def sse(kind: str, **fields: object) -> str:
+    return f"id: 1\nevent: {kind}\ndata: {json.dumps({'kind': kind, **fields})}\n\n"
+
+
+READY = 'event: ready\ndata: {"kind": "ready"}\n\n'
+
+
+class FakeApi:
+    def __init__(self, statuses=(200,), stream=(READY,), stream_status=200):
+        self.statuses, self.stream, self.stream_status = list(statuses), list(stream), stream_status
+        self.requests: list[tuple[str, str, str | None]] = []
+        self.streamed = threading.Event()
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        self.port = s.getsockname()[1]
+        s.close()
+        self.server: ThreadingHTTPServer | None = None
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.port}"
+
+    def start(self) -> "FakeApi":
+        api = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                api.requests.append((self.command, self.path, self.headers.get("Authorization")))
+                status = api.statuses.pop(0) if len(api.statuses) > 1 else api.statuses[0]
+                ok = {"frozen": True, "frozen_at": "2026-12-13T10:00:00Z"}
+                body = json.dumps(ok if status == 200 else {"code": "X", "message": "no"}).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self):
+                api.requests.append((self.command, self.path, self.headers.get("Authorization")))
+                if self.path != "/v1/events" or api.stream_status != 200:
+                    self.send_error(404 if self.path != "/v1/events" else api.stream_status)
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                for chunk in api.stream:
+                    self.wfile.write(chunk.encode())
+                    self.wfile.flush()
+                api.streamed.set()
+
+            do_PUT = do_DELETE = do_PATCH = do_POST
+
+            def log_message(self, *args):
+                pass
+
+        class Server(ThreadingHTTPServer):
+            allow_reuse_address = True
+            daemon_threads = True
+
+        self.server = Server(("127.0.0.1", self.port), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        return self
+
+    def stop(self) -> None:
+        if self.server:
+            self.server.shutdown()
+            self.server.server_close()
+
+
+class Clock:
+    def __init__(self, on_sleep: Callable[[int], object] | None = None):
+        self.t, self.sleeps, self.on_sleep = 0.0, [], on_sleep
+
+    def now(self) -> float:
+        return self.t
+
+    def sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+        self.t += seconds
+        if self.on_sleep:
+            self.on_sleep(len(self.sleeps))
