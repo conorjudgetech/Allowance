@@ -34,6 +34,7 @@ jobs:
       - run: uv run ruff check --output-format=github
       - run: uv run ruff format --check
       - run: uv run mypy
+      - run: uv run lint-imports
       - name: Check openapi.json
         run: |
           PYTHONPATH=. uv run python scripts/export_openapi.py
