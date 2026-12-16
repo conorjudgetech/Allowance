@@ -314,6 +314,33 @@ test('a paused agent says why on Home and on its page, and resumes with the pass
   await expect(page.getByRole('link', { name: /is paused/ })).toHaveCount(0)
 })
 
+test('stopping all agents asks first, deletes what they made, and restarting needs the passkey', async ({
+  page,
+}) => {
+  await signUp(page)
+  await tab(page, 'Agents')
+  await page.getByRole('button', { name: 'Stop all agents' }).click()
+  const sure = page.getByRole('dialog', { name: 'Stop all agents?' })
+  await expect(sure).toContainText('1 resource will be deleted.')
+  await check(page, 'phone-15-stop')
+  await sure.getByRole('button', { name: 'Stop all' }).click()
+  const stopped = page.getByRole('region', { name: 'All agents stopped' })
+  await expect(stopped).toContainText('Today, 14:30')
+  await expect(stopped).toContainText('1 resource deleted')
+  expect(
+    (await call(page, 'GET', '/v1/resources')).filter((x: { status: string }) => x.status === 'RUNNING'),
+  ).toEqual([])
+  await tab(page, 'Home')
+  await expect(page.getByRole('region', { name: 'All agents stopped' })).toBeVisible()
+  await expect(page.getByRole('link', { name: /Running now/ })).toContainText('€0.00')
+  await expect(page.getByRole('listitem').filter({ hasText: '14:28' })).toContainText('Cancelled')
+  await check(page, 'phone-16-stopped')
+  const restart = page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith('/freeze'))
+  await page.getByRole('button', { name: 'Restart' }).click()
+  expect(((await restart).postDataJSON() as { assertion?: { id?: string } }).assertion?.id).toBeTruthy()
+  await expect(page.getByRole('region', { name: 'All agents stopped' })).toHaveCount(0)
+})
+
 test('with no agent yet, Home and Agents offer to add one', async ({ page }) => {
   await signUp(page)
   await tab(page, 'Agents')

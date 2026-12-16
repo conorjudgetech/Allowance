@@ -5,6 +5,7 @@ import { euro, euroShort } from '../lib/money'
 import { initial, pausedWhy, percent, timeLeft } from '../lib/words'
 import { Feed } from '../components/Feed'
 import { Bar, Brand, Chevron, Tile } from '../components/parts'
+import { Stopped } from './Stopped'
 import { Link } from './router'
 
 export function Home({ me }: { me: Me }) {
@@ -37,6 +38,7 @@ export function Home({ me }: { me: Me }) {
         </header>
         <div className="split">
           <div className="now">
+            {o.frozen && <Stopped owner={o} resources={x} now={now} />}
             {a.length === 0 && (
               <Link className="card needs" to="/agents/new">
                 <Tile icon="agent" />

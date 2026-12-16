@@ -158,6 +158,18 @@ export const signInAgain = () =>
 export const me = (): T.Me => ({ id: state.owner!.id, display_name: state.owner!.display_name })
 
 export const owner = () => state.owner!
+export function stop(frozen: boolean, assertion: unknown): T.Owner {
+  const [o, t] = [state.owner!, now()]
+  if (frozen === o.frozen) return o
+  if (!frozen) stepUp(assertion)
+  Object.assign(o, { frozen, frozen_at: frozen ? iso(t) : null })
+  const reasons = [{ code: 'FROZEN', message: 'All agents are stopped.' }]
+  const cancel = { status: 'CANCELLED', decided_at: iso(t), reasons }
+  if (frozen) state.requests.filter((r) => r.status === 'PENDING').forEach((r) => Object.assign(r, cancel))
+  if (frozen) state.resources.filter((x) => x.status === 'RUNNING').forEach((x) => release(x, t))
+  save({ kind: frozen ? 'owner.frozen' : 'owner.unfrozen' })
+  return o
+}
 
 export const agents = () => state.agents
 export function addAgent(name: string, rules: T.Rules) {

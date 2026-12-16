@@ -56,6 +56,7 @@ export const handlers = [
   route('post', '/v1/auth/step-up/options', () => options()),
   route('get', '/v1/me', db.me),
   route('get', '/v1/owner', db.owner),
+  route('put', '/v1/owner/freeze', ({ body }) => db.stop(body.frozen === true, body.assertion)),
   route('get', '/v1/agents', db.agents),
   route('post', '/v1/agents', ({ body }) => db.addAgent(body.name, body.rules)),
   route('delete', '/v1/agents/:id', ({ id }) => db.removeAgent(id)),

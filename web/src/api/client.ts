@@ -68,6 +68,8 @@ export const api = {
   stepUpOptions: () => call<CeremonyOptions>('POST', '/v1/auth/step-up/options'),
 
   owner: () => call<Owner>('GET', '/v1/owner'),
+  stop: (frozen: boolean, assertion?: Assertion) =>
+    call<Owner>('PUT', '/v1/owner/freeze', { frozen, assertion }),
 
   agents: () => list<Agent>('/v1/agents'),
   addAgent: (name: string, rules: Rules, assertion?: Assertion) =>

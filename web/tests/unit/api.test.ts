@@ -145,6 +145,15 @@ describe('the API client, against the mock', () => {
     expect(rulesOf({ ...rules, sentence: 'extra' } as typeof rules)).toEqual(rules)
   })
 
+  it('stops every agent at once, and restarts them only with the passkey', async () => {
+    await signUp()
+    expect(await api.stop(true)).toMatchObject({ frozen: true, frozen_at: '2026-12-13T14:30:00.000Z' })
+    expect((await api.resources()).every((x) => x.status === 'RELEASED')).toBe(true)
+    expect((await api.requests())[0]).toMatchObject({ status: 'CANCELLED' })
+    await expect(api.stop(false)).rejects.toMatchObject({ status: 403 })
+    expect(await api.stop(false, yes)).toMatchObject({ frozen: false })
+  })
+
   it('adds an agent and makes it a key, shown with the command that connects it', async () => {
     await signUp()
     const codex = await api.addAgent('Codex', rules)

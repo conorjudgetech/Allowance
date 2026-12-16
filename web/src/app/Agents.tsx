@@ -1,12 +1,20 @@
+import { useState } from 'react'
 import { api } from '../api/client'
-import { useLive } from '../api/live'
-import { usedLine } from '../lib/words'
-import { Chevron, Tile } from '../components/parts'
+import { useLive, useNow } from '../api/live'
+import { stopLine, usedLine } from '../lib/words'
+import { Chevron, Confirm, Tile } from '../components/parts'
+import { useAction } from './action'
+import { Stopped } from './Stopped'
 import { Link } from './router'
 
 export function Agents() {
   const { data: agents, error } = useLive(api.agents, 'agents')
+  const owner = useLive(api.owner, 'owner').data
+  const resources = useLive(api.resources, 'resources').data
   const spending = useLive(api.spending, 'spending').data
+  const now = useNow()
+  const [sure, setSure] = useState(false)
+  const { busy, problem, run } = useAction()
   const running = (id: string) =>
     spending?.per_agent.find((p) => p.agent_id === id)?.running_monthly_cents ?? 0
   return (
@@ -19,6 +27,7 @@ export function Agents() {
           </Link>
         </header>
         {error && <p className="error">{error.message}</p>}
+        {owner?.frozen && <Stopped owner={owner} resources={resources ?? []} now={now} />}
         {agents?.length === 0 && <p className="card empty">No agents yet.</p>}
         {agents && agents.length > 0 && (
           <ul className="list spaced">
@@ -40,7 +49,25 @@ export function Agents() {
             ))}
           </ul>
         )}
+        {owner && !owner.frozen && agents && agents.length > 0 && (
+          <div className="actions">
+            <button type="button" className="btn white danger" onClick={() => setSure(true)}>
+              Stop all agents
+            </button>
+          </div>
+        )}
       </main>
+      {sure && (
+        <Confirm
+          title="Stop all agents?"
+          text={stopLine(resources?.filter((x) => x.status === 'RUNNING').length ?? 0)}
+          yes="Stop all"
+          busy={busy}
+          problem={problem}
+          onYes={run(async () => (await api.stop(true), setSure(false)))}
+          onNo={() => setSure(false)}
+        />
+      )}
     </>
   )
 }
