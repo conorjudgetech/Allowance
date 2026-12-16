@@ -145,6 +145,13 @@ describe('the API client, against the mock', () => {
     expect(rulesOf({ ...rules, sentence: 'extra' } as typeof rules)).toEqual(rules)
   })
 
+  it('takes an agent whether the API answers with it alone or with a key', async () => {
+    await signUp()
+    const agent = { id: 'a1', name: 'Codex', paused: false, paused_reason: null, rules, created_at: '' }
+    server.use(http.post('*/v1/agents', () => HttpResponse.json({ agent, token: 'alw_x' })))
+    expect(await api.addAgent('Codex', rules)).toEqual(agent)
+  })
+
   it('reads a list whether the API sends it bare or as a page', async () => {
     await signUp()
     const bare = await api.agents()

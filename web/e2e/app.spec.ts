@@ -235,3 +235,42 @@ test('an agent’s rules are rows: tightening saves at once, loosening needs the
   await expect(page.getByLabel('Ask me above')).toHaveValue('€5')
   await expect(can.getByRole('button', { name: 'GPU machines' })).toHaveAttribute('aria-pressed', 'true')
 })
+
+test('adding an agent sets its rules, then shows the command once with the key hidden', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await signUp(page)
+  await tab(page, 'Agents')
+  await page.getByRole('link', { name: 'Add' }).click()
+  await expect(page.getByRole('heading', { name: 'Add an agent' })).toBeVisible()
+  await expect(page.getByLabel('Monthly limit')).toHaveValue('€50')
+  await expect(page.getByLabel('Ask me above')).toHaveValue('€10')
+  await expect(page.getByLabel('Refuse above')).toHaveValue('€20')
+  await page.getByLabel('Name').fill('Codex')
+  await check(page, 'phone-12-add-agent')
+  const made = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/v1/agents'))
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page.getByRole('heading', { name: 'Connect Codex' })).toBeVisible()
+  expect((await made).postDataJSON()).toMatchObject({
+    name: 'Codex',
+    rules: { monthly_limit_cents: 5000, ask_above_cents: 1000, kinds: ['server', 'database'] },
+  })
+  const command = page.locator('code')
+  await expect(command).toHaveText(
+    'claude mcp add --transport http allowance https://api.allowance.pro/mcp --header "Authorization: Bearer alw_••••••••••••"',
+  )
+  await check(page, 'phone-13-connect')
+  await page.getByRole('button', { name: 'Copy' }).click()
+  await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible()
+  const copied = await page.evaluate(() => navigator.clipboard.readText())
+  expect(copied).toMatch(
+    /^claude mcp add --transport http allowance https:\/\/api\.allowance\.pro\/mcp --header "Authorization: Bearer alw_[0-9a-f]{32}"$/,
+  )
+  await page.getByRole('button', { name: 'Done' }).click()
+  await expect(page.getByRole('heading', { name: 'Codex' })).toBeVisible()
+  await expect(page.getByText('claude mcp add')).toHaveCount(0)
+  await tab(page, 'Agents')
+  await expect(page.getByRole('link', { name: /Codex/ })).toContainText('€0.00 of €50 a month')
+})

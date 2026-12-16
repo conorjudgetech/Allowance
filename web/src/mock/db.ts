@@ -160,6 +160,20 @@ export const me = (): T.Me => ({ id: state.owner!.id, display_name: state.owner!
 export const owner = () => state.owner!
 
 export const agents = () => state.agents
+export function addAgent(name: string, rules: T.Rules) {
+  if (problems(rules).length) fail(422, 'INVALID_RULES', problems(rules).join(' '))
+  const a = { id: id('agt'), name, paused: false, paused_reason: null, rules, created_at: iso(now()) }
+  state.agents.push(a)
+  save({ kind: 'agent.created' })
+  return a
+}
+export function newKey(agentId: string): T.AgentKey {
+  const token = `alw_${crypto.randomUUID().replaceAll('-', '')}`
+  state.keys[find(state.agents, agentId).id] = token
+  save({ kind: 'agent.token_rotated' })
+  const mcp = 'claude mcp add --transport http allowance https://api.allowance.pro/mcp'
+  return { token, command: `${mcp} --header "Authorization: Bearer ${token}"` }
+}
 export function putRules(agentId: string, { assertion, ...rules }: T.Rules & { assertion?: unknown }) {
   const a = find(state.agents, agentId)
   if (problems(rules).length) fail(422, 'INVALID_RULES', problems(rules).join(' '))

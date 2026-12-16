@@ -91,6 +91,12 @@ export function kindsLine(kinds: Kind[]): string {
   return words.join(', ') || 'Nothing'
 }
 
+export const mcpCommand = (token: string, apiUrl: string) =>
+  `claude mcp add --transport http allowance ${apiUrl}/mcp --header "Authorization: Bearer ${token}"`
+
+export const hidden = (text: string, secret: string) =>
+  text.replace(secret, `${secret.slice(0, 4)}${'•'.repeat(12)}`)
+
 export const stopLine = (running: number) =>
   running === 0 ? 'Nothing is running.' : `${count(running, 'resource')} will be deleted.`
 

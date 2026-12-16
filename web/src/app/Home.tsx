@@ -9,14 +9,15 @@ import { Link } from './router'
 
 export function Home({ me }: { me: Me }) {
   const owner = useLive(api.owner, 'owner')
+  const agents = useLive(api.agents, 'agents')
   const requests = useLive(api.requests, 'requests')
   const resources = useLive(api.resources, 'resources')
   const spending = useLive(api.spending, 'spending')
   const now = useNow()
   const waiting = requests.data?.filter((r) => r.status === 'PENDING') ?? []
-  const [o, r, x, s] = [owner.data, requests.data, resources.data, spending.data]
-  if (!o || !r || !x || !s) {
-    const error = owner.error ?? requests.error ?? resources.error ?? spending.error
+  const [o, a, r, x, s] = [owner.data, agents.data, requests.data, resources.data, spending.data]
+  if (!o || !a || !r || !x || !s) {
+    const error = owner.error ?? agents.error ?? requests.error ?? resources.error ?? spending.error
     return (
       <main className="page" aria-busy={!error}>
         {error && <p className="error">{error.message}</p>}
@@ -36,6 +37,16 @@ export function Home({ me }: { me: Me }) {
         </header>
         <div className="split">
           <div className="now">
+            {a.length === 0 && (
+              <Link className="card needs" to="/agents/new">
+                <Tile icon="agent" />
+                <span className="text">
+                  <b>Add an agent</b>
+                  <span className="more">Give Claude Code a spending limit.</span>
+                </span>
+                <Chevron />
+              </Link>
+            )}
             {waiting.map((asked) => (
               <Waiting key={asked.id} r={asked} now={now} />
             ))}

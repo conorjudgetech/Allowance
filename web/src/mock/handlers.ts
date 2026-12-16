@@ -57,6 +57,8 @@ export const handlers = [
   route('get', '/v1/me', db.me),
   route('get', '/v1/owner', db.owner),
   route('get', '/v1/agents', db.agents),
+  route('post', '/v1/agents', ({ body }) => db.addAgent(body.name, body.rules)),
+  route('post', '/v1/agents/:id/token', ({ id }) => db.newKey(id)),
   route('put', '/v1/agents/:id/rules', ({ id, body }) => db.putRules(id, body)),
   route('get', '/v1/requests', db.requests),
   route('get', '/v1/requests/:id', ({ id }) => db.request(id)),

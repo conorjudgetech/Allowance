@@ -14,8 +14,12 @@ export function Agents() {
       <main className="page" aria-busy={!agents && !error}>
         <header className="top">
           <h1 className="title">Agents</h1>
+          <Link className="act" to="/agents/new">
+            Add
+          </Link>
         </header>
         {error && <p className="error">{error.message}</p>}
+        {agents?.length === 0 && <p className="card empty">No agents yet.</p>}
         {agents && agents.length > 0 && (
           <ul className="list spaced">
             {agents.map((a) => (

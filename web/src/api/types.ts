@@ -142,6 +142,11 @@ export interface Me {
   display_name: string
 }
 
+export interface AgentKey {
+  token: string
+  command: string
+}
+
 export interface Device {
   id: string
   name: string

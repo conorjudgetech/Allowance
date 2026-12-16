@@ -4,10 +4,12 @@ import {
   asks,
   cancelledByStop,
   happened,
+  hidden,
   initial,
   keepLabel,
   kindsLine,
   mark,
+  mcpCommand,
   percent,
   resourceNote,
   stopLine,
@@ -114,6 +116,17 @@ describe('resources, agents and the month', () => {
     expect(kindsLine(['gpu', 'server', 'database'])).toBe('Servers, databases, GPU machines')
     expect(kindsLine(['gpu'])).toBe('GPU machines')
     expect(kindsLine([])).toBe('Nothing')
+  })
+
+  it('writes the command that connects Claude Code, and hides the key in it on screen', () => {
+    const command = mcpCommand('alw_0123456789abcdef', 'https://api.allowance.pro')
+    expect(command).toBe(
+      'claude mcp add --transport http allowance https://api.allowance.pro/mcp --header "Authorization: Bearer alw_0123456789abcdef"',
+    )
+    expect(hidden(command, 'alw_0123456789abcdef')).toBe(
+      'claude mcp add --transport http allowance https://api.allowance.pro/mcp --header "Authorization: Bearer alw_••••••••••••"',
+    )
+    expect(hidden('dev_abcdef', 'dev_abcdef')).toBe('dev_••••••••••••')
   })
 
   it('says what stopping does, and what it did', () => {

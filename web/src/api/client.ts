@@ -1,5 +1,6 @@
 import type {
   Agent,
+  AgentKey,
   Assertion,
   CeremonyOptions,
   Context,
@@ -69,6 +70,11 @@ export const api = {
   owner: () => call<Owner>('GET', '/v1/owner'),
 
   agents: () => list<Agent>('/v1/agents'),
+  addAgent: (name: string, rules: Rules, assertion?: Assertion) =>
+    call<Agent | { agent: Agent }>('POST', '/v1/agents', { name, rules: rulesOf(rules), assertion }).then(
+      (a) => ('agent' in a ? a.agent : a),
+    ),
+  newKey: (id: string) => call<AgentKey>('POST', `/v1/agents/${id}/token`),
   putRules: (id: string, rules: Rules, assertion?: Assertion) =>
     call<Rules>('PUT', `/v1/agents/${id}/rules`, { ...rulesOf(rules), assertion }),
 

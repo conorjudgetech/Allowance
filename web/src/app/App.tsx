@@ -3,7 +3,7 @@ import { api } from '../api/client'
 import { connectLive, onLive, useLive } from '../api/live'
 import { Tabs } from '../components/parts'
 import { navigate, usePath } from './router'
-import { AgentPage } from './Agent'
+import { AddAgent, AgentPage } from './Agent'
 import { Agents } from './Agents'
 import { Home } from './Home'
 import { openedByItself, RequestSheet } from './Request'
@@ -43,7 +43,9 @@ export function App() {
         <Resources />
       )
     ) : page === 'agents' ? (
-      id ? (
+      id === 'new' ? (
+        <AddAgent />
+      ) : id ? (
         <AgentPage id={id} />
       ) : (
         <Agents />

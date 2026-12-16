@@ -172,6 +172,10 @@ ol {
   line-height: 20px;
   color: var(--red);
 }
+.empty {
+  padding: 18px;
+  color: var(--ink-2);
+}
 .spaced {
   margin-top: 16px;
 }
@@ -740,6 +744,16 @@ dialog.sheet::backdrop {
   color: var(--ink-2);
 }
 
+.code {
+  display: block;
+  margin-top: 16px;
+  padding: 16px 18px;
+  background: var(--card);
+  border-radius: 20px;
+  font: 13px/20px var(--mono);
+  overflow-wrap: anywhere;
+}
+
 .welcome {
   min-height: 100dvh;
   display: flex;
@@ -780,6 +794,19 @@ dialog.sheet::backdrop {
   font-size: 17px;
   font-weight: 400;
   color: var(--ink);
+}
+
+.add {
+  margin-top: 12px;
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+.add .field {
+  flex: 1;
+}
+.add .btn {
+  width: auto;
 }
 
 .days {
