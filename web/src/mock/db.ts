@@ -44,6 +44,7 @@ const save = (event?: object) => {
   if (event) subscribers.forEach((fn) => fn(event))
 }
 export const subscribe = (fn: (e: object) => void) => (subscribers.add(fn), () => subscribers.delete(fn))
+export const emit = (event: object) => subscribers.forEach((fn) => fn(event))
 export const signedIn = () => state.signedIn
 export const forget = () => ((state = empty()), save())
 const id = (prefix: string) => `${prefix}-${String(state.seq++).padStart(4, '0')}`

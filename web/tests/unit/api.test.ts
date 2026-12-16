@@ -142,3 +142,21 @@ describe('the API client, against the mock', () => {
     await expect(api.me()).rejects.toMatchObject({ status: 502, problem: { code: 'HTTP_502' } })
   })
 })
+
+describe('live events', () => {
+  it('keep the event’s own kind, not the resource kind in its payload', async () => {
+    const { fromServer } = await import('../../src/api/live')
+    const heard = fromServer({
+      id: 7,
+      kind: 'request.created',
+      request_id: 'r1',
+      payload: { status: 'PENDING', outcome: 'ASK', kind: 'database', size: 'S0' },
+    })
+    expect(heard).toMatchObject({
+      kind: 'request.created',
+      request_id: 'r1',
+      status: 'PENDING',
+      outcome: 'ASK',
+    })
+  })
+})

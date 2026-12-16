@@ -315,6 +315,10 @@ li:last-child > .row .in,
   line-height: 18px;
   color: var(--ink-2);
 }
+.row small.paused {
+  color: var(--amber);
+  font-weight: 600;
+}
 .row .end {
   display: flex;
   flex-direction: column;

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ApiError } from './client'
+import { API_URL, ApiError } from './client'
 
 export interface LiveEvent {
   kind?: string
@@ -13,6 +13,41 @@ const listeners = new Set<(e: LiveEvent) => void>()
 export function onLive(fn: (e: LiveEvent) => void): () => void {
   listeners.add(fn)
   return () => listeners.delete(fn)
+}
+
+export function fromServer(event: unknown): LiveEvent {
+  const e = (event ?? {}) as { kind?: string; request_id?: string; payload?: object }
+  return { ...e.payload, kind: e.kind, request_id: e.request_id }
+}
+
+const parse = (data: string): unknown => {
+  try {
+    return JSON.parse(data)
+  } catch {
+    return {}
+  }
+}
+
+const KINDS = ['message', 'rules.changed', 'policy.changed'].concat(
+  ['created', 'approved', 'declined', 'expired', 'cancelled', 'denied', 'failed', 'released'].map(
+    (k) => `request.${k}`,
+  ),
+  ['created', 'running', 'kept', 'released', 'failed', 'expired', 'expiring'].map((k) => `resource.${k}`),
+  ['frozen', 'unfrozen', 'updated'].map((k) => `owner.${k}`),
+  ['created', 'updated', 'deleted', 'paused', 'resumed', 'token_rotated'].map((k) => `agent.${k}`),
+)
+
+export function connectLive(): () => void {
+  if (typeof EventSource === 'undefined') return () => {}
+  const source = new EventSource(`${API_URL}/v1/events`, { withCredentials: true })
+  const handle = (m: MessageEvent<string>) => {
+    const e = fromServer(parse(m.data))
+    refresh({ ...e, kind: e.kind ?? m.type })
+  }
+  KINDS.forEach((k) => source.addEventListener(k, handle))
+  let back = false
+  source.addEventListener('open', () => (back ? refresh() : (back = true)))
+  return () => source.close()
 }
 
 interface Entry {

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { at, check, passkey, signUp } from './helpers'
+import { at, call, check, passkey, signUp } from './helpers'
 
 test('signing in asks for a name and a passkey, and nothing else', async ({ page }) => {
   await passkey(page)
@@ -90,6 +90,36 @@ test('declining creates nothing, and the amount is struck through', async ({ pag
     'Requests over €10 a month need your approval.',
     'You declined it at 14:30.',
   ])
+})
+
+test('a request opens by itself when an agent asks, and closes by itself once it is answered elsewhere', async ({
+  page,
+}) => {
+  await signUp(page)
+  const { id } = ((await call(page, 'GET', '/v1/requests')) as { id: string; status: string }[]).find(
+    (r) => r.status === 'PENDING',
+  )!
+  const asks = { kind: 'request.created', request_id: id, payload: { status: 'PENDING', outcome: 'ASK' } }
+  await page.evaluate((e) => (window as unknown as { mockEmit: (e: object) => void }).mockEmit(e), asks)
+  const sheet = page.getByRole('dialog', { name: 'Claude Code asks for a database' })
+  await expect(sheet).toBeVisible()
+  await expect(page).toHaveURL(`/requests/${id}`)
+  await call(page, 'POST', `/v1/requests/${id}/decline`)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page).toHaveURL('/')
+  await expect(page.getByRole('listitem').filter({ hasText: '14:28' })).toContainText('Declined')
+})
+
+test('a request you opened yourself stays open when it is answered elsewhere, and says what happened', async ({
+  page,
+}) => {
+  await signUp(page)
+  await page.getByRole('link', { name: /Claude Code asks for/ }).click()
+  const id = page.url().split('/').at(-1)!
+  await call(page, 'POST', `/v1/requests/${id}/decline`)
+  const sheet = page.getByRole('dialog', { name: 'Database' })
+  await expect(sheet.getByText('Declined', { exact: true })).toBeVisible()
+  await expect(sheet.getByRole('button', { name: 'Approve' })).toHaveCount(0)
 })
 
 test('a refusal opens with every rule it broke, in the rules library’s words', async ({ page }) => {

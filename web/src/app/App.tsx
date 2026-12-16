@@ -1,13 +1,26 @@
+import { useEffect } from 'react'
 import { api } from '../api/client'
-import { useLive } from '../api/live'
-import { usePath } from './router'
+import { connectLive, onLive, useLive } from '../api/live'
+import { navigate, usePath } from './router'
 import { Home } from './Home'
-import { RequestSheet } from './Request'
+import { openedByItself, RequestSheet } from './Request'
 import { Welcome } from './Welcome'
 
 export function App() {
   const me = useLive(api.me, 'me')
   const path = usePath()
+  const who = me.data?.id
+  useEffect(() => (who ? connectLive() : undefined), [who])
+  useEffect(
+    () =>
+      onLive((e) => {
+        if (e.kind === 'request.created' && e.request_id && (e.status === 'PENDING' || e.outcome === 'ASK')) {
+          openedByItself.add(e.request_id)
+          navigate(`/requests/${e.request_id}`)
+        }
+      }),
+    [],
+  )
   if (!me.data)
     return me.error?.status === 401 ? (
       <Welcome />

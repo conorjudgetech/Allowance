@@ -27,6 +27,19 @@ export async function signUp(page: Page) {
   await expect(page.getByText('Running now')).toBeVisible()
 }
 
+export const call = (page: Page, method: string, path: string, body?: object) =>
+  page.evaluate(
+    async ({ method, path, body }) =>
+      (
+        await fetch(path, {
+          method,
+          headers: body ? { 'content-type': 'application/json' } : {},
+          body: body ? JSON.stringify(body) : null,
+        })
+      ).json(),
+    { method, path, body },
+  )
+
 export async function check(page: Page, name: string, settle = 400) {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.waitForTimeout(settle)
