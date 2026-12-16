@@ -41,6 +41,26 @@ describe('the API client, against the mock', () => {
     expect(requests[4]!.reasons[0]!.message).toBe('€4.47 a month is within the limits.')
   })
 
+  it('reads the catalogue without signing in: every size, with what it is', async () => {
+    const sizes = await api.catalogue()
+    expect(sizes).toHaveLength(8)
+    expect(sizes.find((x) => x.size === 'S0')).toMatchObject({
+      kind: 'database',
+      label: 'Database',
+      specs: '10 DTUs, 250 GB',
+      monthly_cents: 1342,
+    })
+  })
+
+  it('reads a list whether the API sends it bare or as a page', async () => {
+    await signUp()
+    const bare = await api.agents()
+    server.use(
+      http.get('*/v1/agents', () => HttpResponse.json({ items: bare, page: 1, page_size: 50, total: 1 })),
+    )
+    expect(await api.agents()).toEqual(bare)
+  })
+
   it('reads the month: what was spent, what runs, each agent, and the forecast', async () => {
     await signUp()
     expect(await api.spending()).toMatchObject({

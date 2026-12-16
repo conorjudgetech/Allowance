@@ -1,4 +1,4 @@
-import { type ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import type { Kind } from '../api/types'
 
 function Svg({ size = 24, stroke = 2, children }: { size?: number; stroke?: number; children: ReactNode }) {
@@ -97,6 +97,12 @@ export const Cross = ({ size = 11 }: { size?: number }) => (
     <path d="M6 6l12 12M18 6 6 18" />
   </Svg>
 )
+export const Clock = () => (
+  <Svg size={16} stroke={2.2}>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M12 7.5V12l3 2" />
+  </Svg>
+)
 
 export const Bar = ({ used, more = 0 }: { used: number; more?: number }) => (
   <span className="bar" aria-hidden="true">
@@ -111,3 +117,45 @@ export const Problem = ({ text }: { text?: string }) =>
       {text}
     </p>
   ) : null
+
+export function Sheet({
+  label,
+  onClose,
+  children,
+}: {
+  label: string
+  onClose: () => void
+  children: ReactNode
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const dialog = ref.current!
+    if (!dialog.open) dialog.showModal()
+    return () => dialog.close()
+  }, [])
+  return (
+    <dialog
+      ref={ref}
+      className="sheet"
+      aria-label={label}
+      onCancel={(e) => (e.preventDefault(), onClose())}
+      onClick={(e) => {
+        const box = ref.current!.getBoundingClientRect()
+        const inside =
+          e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom
+        if (!inside) onClose()
+      }}
+    >
+      <span className="grab" aria-hidden="true" />
+      {children}
+    </dialog>
+  )
+}
+
+export const CloseButton = ({ onClose }: { onClose: () => void }) => (
+  <button type="button" className="close" aria-label="Close" onClick={onClose}>
+    <span>
+      <Cross size={14} />
+    </span>
+  </button>
+)

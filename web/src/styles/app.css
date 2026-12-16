@@ -122,6 +122,12 @@ ol {
   line-height: 36px;
   overflow-wrap: anywhere;
 }
+.sub {
+  margin: 0 4px;
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--ink-2);
+}
 .dayname {
   margin: 24px 4px 8px;
   font-size: 22px;
@@ -367,6 +373,156 @@ li:last-child > .row .in,
 .tabs .account,
 .wide {
   display: none;
+}
+
+dialog.sheet {
+  position: fixed;
+  inset: auto 8px calc(8px + var(--bottom)) 8px;
+  margin: 0 auto;
+  width: auto;
+  max-width: 464px;
+  max-height: calc(100dvh - 24px - var(--top));
+  overflow: auto;
+  padding: 6px 20px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  border-radius: 36px;
+  background: rgba(252, 252, 251, 0.94);
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  backdrop-filter: blur(30px) saturate(180%);
+  box-shadow: 0 16px 48px rgba(20, 20, 20, 0.26);
+  color: var(--ink);
+  text-align: center;
+  animation: rise 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+dialog.sheet::backdrop {
+  background: rgba(20, 20, 20, 0.32);
+  animation: dim 0.24s ease-out;
+}
+@keyframes rise {
+  from {
+    transform: translateY(32px);
+    opacity: 0;
+  }
+}
+@keyframes dim {
+  from {
+    opacity: 0;
+  }
+}
+.sheet .grab {
+  display: block;
+  width: 36px;
+  height: 5px;
+  margin: 0 auto;
+  border-radius: 999px;
+  background: rgba(20, 20, 20, 0.22);
+}
+.sheet .bar-top {
+  min-height: 44px;
+  margin-top: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.sheet .state {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.sheet .state.waiting {
+  color: var(--amber);
+}
+.sheet .state.refused {
+  color: var(--red);
+}
+.sheet .close {
+  width: 44px;
+  height: 44px;
+  margin-right: -8px;
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.sheet .close span {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: var(--press);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #3a3a38;
+}
+.sheet .tile {
+  width: 48px;
+  height: 48px;
+  border-radius: 13px;
+  margin: 0 auto;
+  background: rgba(20, 20, 20, 0.07);
+}
+.sheet h1 {
+  margin-top: 8px;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 25px;
+}
+.sheet .sub {
+  margin: 0;
+}
+.sheet .struck {
+  color: var(--ink-2);
+}
+.sheet .price {
+  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0 8px;
+  font-size: 48px;
+  font-weight: 700;
+  line-height: 54px;
+}
+.sheet .price small {
+  font-size: 17px;
+  font-weight: 400;
+  color: var(--ink-2);
+}
+.sheet .said {
+  margin-top: 12px;
+  font-size: 15px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.sheet .why {
+  margin-top: 16px;
+  padding: 0 16px;
+  background: #fff;
+  border-radius: 20px;
+  text-align: left;
+  font-size: 15px;
+  line-height: 20px;
+}
+.sheet .why li {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.sheet .why li:last-child {
+  border-bottom: 0;
+}
+.sheet .list {
+  margin-top: 12px;
+  text-align: left;
+}
+.sheet .text {
+  margin-top: 4px;
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--ink-2);
 }
 
 .welcome {

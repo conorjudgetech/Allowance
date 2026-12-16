@@ -1,4 +1,4 @@
-import type { Request } from '../../src/api/types'
+import type { Request, Resource } from '../../src/api/types'
 
 export const request = (over: Partial<Request> = {}): Request => ({
   id: 'req-0404',
@@ -23,5 +23,24 @@ export const request = (over: Partial<Request> = {}): Request => ({
   expires_at: '2026-12-13T14:38:00Z',
   decided_at: null,
   resource_id: null,
+  ...over,
+})
+
+export const resource = (over: Partial<Resource> = {}): Resource => ({
+  id: 'res-0405',
+  request_id: 'req-0402',
+  agent_id: 'agt-1',
+  agent_name: 'Claude Code',
+  name: 'staging-web',
+  kind: 'server',
+  size: 'B1',
+  size_label: 'Small server',
+  region: 'swedencentral',
+  monthly_cents: 1197,
+  status: 'RUNNING',
+  created_at: '2026-12-13T12:31:00Z',
+  released_at: null,
+  lease_until: '2026-12-20T12:31:00Z',
+  cost_so_far_cents: 3,
   ...over,
 })

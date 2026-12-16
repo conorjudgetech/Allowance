@@ -2,9 +2,9 @@ import { Fragment } from 'react'
 import type { Request, Resource } from '../api/types'
 import { dayLabel, time } from '../lib/dates'
 import { euro } from '../lib/money'
-import { mark } from '../lib/words'
+import { mark, resourceNote } from '../lib/words'
 import { Link } from '../app/router'
-import { Cross, KindTile } from './parts'
+import { Chevron, Cross, KindTile } from './parts'
 
 interface Props {
   requests: Request[]
@@ -70,3 +70,17 @@ export function Feed({ requests, resources, now }: Props & { now: number }) {
     </Fragment>
   ))
 }
+
+export const ResourceRow = ({ x, now }: { x: Resource; now: number }) => (
+  <Link className="row" to={`/resources/${x.id}`}>
+    <KindTile kind={x.kind} />
+    <div className="in">
+      <div className="what">
+        <p>{x.name}</p>
+        <small className="num">{resourceNote(x, now)}</small>
+      </div>
+      <p className="num">{euro(x.monthly_cents)}</p>
+      <Chevron />
+    </div>
+  </Link>
+)

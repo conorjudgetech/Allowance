@@ -1,4 +1,5 @@
-import type { Kind, Request, Status } from '../api/types'
+import type { Kind, Request, Resource, Status } from '../api/types'
+import { dayMonth, soon, time } from './dates'
 import { euro, euroShort } from './money'
 
 const ONE: Record<Kind, string> = { server: 'a server', database: 'a database', gpu: 'a GPU machine' }
@@ -38,6 +39,44 @@ export const percent = (part: number, whole: number) =>
   whole > 0 ? Math.min(100, Math.max(0, Math.round((part / whole) * 100))) : 0
 
 export const usedLine = (running: number, limit: number) => `${euro(running)} of ${euroShort(limit)} a month`
+
+export const cancelledByStop = (r: Request, stoppedAt?: string | null) =>
+  r.status === 'CANCELLED' &&
+  (r.reasons.some((x) => x.code === 'FROZEN') ||
+    (!!stoppedAt && !!r.decided_at && Math.abs(Date.parse(r.decided_at) - Date.parse(stoppedAt)) < 5000))
+
+export function happened(r: Request, made?: Resource, stoppedAt?: string | null): string {
+  const you = r.outcome === 'ASK' && r.decided_at ? `You approved it at ${time(r.decided_at)}.` : ''
+  const then = (words: string) => (you ? `${you} ${words}` : words)
+  switch (r.status) {
+    case 'CREATED':
+      return you
+    case 'APPROVED':
+      return then('Being created.')
+    case 'FAILED':
+      return then('Azure could not create it.')
+    case 'RELEASED':
+      return then(made?.released_at ? `Deleted on ${dayMonth(made.released_at)}.` : 'Deleted.')
+    case 'DECLINED':
+      return r.decided_at ? `You declined it at ${time(r.decided_at)}.` : 'You declined it.'
+    case 'EXPIRED':
+      return `Not answered ${r.expires_at ? `by ${time(r.expires_at)}` : 'in time'}. Nothing was created.`
+    case 'CANCELLED':
+      return cancelledByStop(r, stoppedAt) ? 'Cancelled when all agents were stopped.' : 'Cancelled.'
+    default:
+      return ''
+  }
+}
+
+export function resourceNote(x: Resource, now: number): string {
+  if (x.status === 'CREATING') return 'Being created'
+  if (x.status === 'FAILED') return 'Could not be created'
+  if (x.status === 'RUNNING') return `Deletes ${soon(x.lease_until, new Date(now))}`
+  return x.released_at ? `Deleted ${dayMonth(x.released_at)}` : 'Deleted'
+}
+
+export const keepLabel = (days: number, now: number) =>
+  `Keep until ${dayMonth(new Date(now + days * 86_400_000).toISOString())}`
 
 export const stopLine = (running: number) =>
   running === 0 ? 'Nothing is running.' : `${count(running, 'resource')} will be deleted.`

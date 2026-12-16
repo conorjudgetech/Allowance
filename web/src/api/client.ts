@@ -1,4 +1,5 @@
 import type {
+  Agent,
   CeremonyOptions,
   Me,
   Owner,
@@ -6,6 +7,7 @@ import type {
   RegisterOptions,
   Request,
   Resource,
+  Size,
   Spending,
 } from './types'
 
@@ -53,9 +55,13 @@ export const api = {
 
   owner: () => call<Owner>('GET', '/v1/owner'),
 
+  agents: () => list<Agent>('/v1/agents'),
+
   requests: () => list<Request>('/v1/requests'),
+  request: (id: string) => call<Request>('GET', `/v1/requests/${id}`),
 
   resources: () => list<Resource>('/v1/resources'),
 
   spending: () => call<Spending>('GET', '/v1/spending'),
+  catalogue: () => list<Size>('/v1/catalogue'),
 }

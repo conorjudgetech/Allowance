@@ -55,9 +55,12 @@ export const handlers = [
   route('post', '/v1/auth/login/verify', db.signInAgain, true),
   route('get', '/v1/me', db.me),
   route('get', '/v1/owner', db.owner),
+  route('get', '/v1/agents', db.agents),
   route('get', '/v1/requests', db.requests),
+  route('get', '/v1/requests/:id', ({ id }) => db.request(id)),
   route('get', '/v1/resources', db.resources),
   route('get', '/v1/spending', db.spending),
+  route('get', '/v1/catalogue', db.catalogue, true),
 ]
 
 export const liveHandler = () =>

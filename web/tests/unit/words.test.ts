@@ -2,16 +2,20 @@ import { describe, expect, it } from 'vitest'
 import type { Status } from '../../src/api/types'
 import {
   asks,
+  cancelledByStop,
+  happened,
   initial,
+  keepLabel,
   mark,
   percent,
+  resourceNote,
   stopLine,
   stoppedLine,
   takesTo,
   timeLeft,
   usedLine,
 } from '../../src/lib/words'
-import { request } from './fixtures'
+import { request, resource } from './fixtures'
 
 const now = Date.parse('2026-12-13T14:30:00Z')
 
@@ -50,7 +54,60 @@ describe('a request in the list', () => {
   })
 })
 
+describe('what happened after the rules answered', () => {
+  const decided_at = '2026-12-13T14:29:00Z'
+
+  it.each<[Status, 'ALLOW' | 'ASK', string]>([
+    ['PENDING', 'ASK', ''],
+    ['DENIED', 'ASK', ''],
+    ['CREATED', 'ALLOW', ''],
+    ['CREATED', 'ASK', 'You approved it at 14:29.'],
+    ['APPROVED', 'ASK', 'You approved it at 14:29. Being created.'],
+    ['APPROVED', 'ALLOW', 'Being created.'],
+    ['FAILED', 'ASK', 'You approved it at 14:29. Azure could not create it.'],
+    ['DECLINED', 'ASK', 'You declined it at 14:29.'],
+    ['EXPIRED', 'ASK', 'Not answered by 14:38. Nothing was created.'],
+    ['CANCELLED', 'ASK', 'Cancelled.'],
+  ])('%s after %s: %j', (status, outcome, words) =>
+    expect(happened(request({ status, outcome, decided_at }))).toBe(words),
+  )
+
+  it('says when what it created was deleted', () => {
+    const gone = resource({ status: 'RELEASED', released_at: '2026-12-14T09:00:00Z' })
+    expect(happened(request({ status: 'RELEASED', decided_at }), gone)).toBe(
+      'You approved it at 14:29. Deleted on 14 Dec.',
+    )
+    expect(happened(request({ status: 'RELEASED', outcome: 'ALLOW' }))).toBe('Deleted.')
+  })
+
+  it('knows a request cancelled by the stop, from the API’s reason or the time of the stop', () => {
+    const cancelled = request({ status: 'CANCELLED', decided_at: '2026-12-13T14:30:01Z' })
+    expect(cancelledByStop(cancelled)).toBe(false)
+    expect(cancelledByStop(cancelled, '2026-12-13T14:30:00Z')).toBe(true)
+    expect(cancelledByStop(cancelled, '2026-12-13T14:20:00Z')).toBe(false)
+    expect(happened(cancelled, undefined, '2026-12-13T14:30:00Z')).toBe(
+      'Cancelled when all agents were stopped.',
+    )
+    const said = request({ status: 'CANCELLED', reasons: [{ code: 'FROZEN', message: 'Stopped.' }] })
+    expect(cancelledByStop(said)).toBe(true)
+    expect(cancelledByStop(request({ reasons: said.reasons }))).toBe(false)
+  })
+})
+
 describe('resources, agents and the month', () => {
+  it('says when a resource is deleted, or what became of it', () => {
+    expect(resourceNote(resource(), now)).toBe('Deletes 20 Dec')
+    expect(resourceNote(resource({ lease_until: '2026-12-14T12:31:00Z' }), now)).toBe('Deletes tomorrow')
+    expect(resourceNote(resource({ lease_until: '2026-12-13T18:00:00Z' }), now)).toBe('Deletes today')
+    expect(resourceNote(resource({ status: 'CREATING' }), now)).toBe('Being created')
+    expect(resourceNote(resource({ status: 'FAILED' }), now)).toBe('Could not be created')
+    const gone = resource({ status: 'RELEASED', released_at: '2026-12-09T10:30:00Z' })
+    expect(resourceNote(gone, now)).toBe('Deleted 9 Dec')
+    expect(resourceNote({ ...gone, released_at: null }, now)).toBe('Deleted')
+    expect(keepLabel(7, now)).toBe('Keep until 20 Dec')
+    expect(keepLabel(1, now)).toBe('Keep until 14 Dec')
+  })
+
   it('says what stopping does, and what it did', () => {
     expect(stopLine(0)).toBe('Nothing is running.')
     expect(stopLine(1)).toBe('1 resource will be deleted.')

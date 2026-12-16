@@ -28,6 +28,7 @@ const [MIN, HOUR, DAY] = [60_000, 3_600_000, 86_400_000]
 const iso = (ms: number) => new Date(ms).toISOString()
 const now = () => Date.now()
 const sum = <X>(xs: X[], f: (x: X) => number) => xs.reduce((t, x) => t + f(x), 0)
+const perDay = (monthly: number) => Math.round(monthly / 30.4167)
 const at = (kind: T.Kind, size: string) => SIZES.findIndex(([k, s]) => k === kind && s === size)
 
 const empty = () => ({
@@ -153,7 +154,17 @@ export const me = (): T.Me => ({ id: state.owner!.id, display_name: state.owner!
 
 export const owner = () => state.owner!
 
+export const agents = () => state.agents
+
+export const catalogue = (): T.Size[] =>
+  SIZES.map(([kind, size, label, monthly_cents, specs]) => ({
+    ...{ kind, size, label, specs, monthly_cents, per_day_cents: perDay(monthly_cents) },
+    ...{ hourly_micro: Math.round((monthly_cents * 10_000) / 730), price_checked_at: null },
+    price_source: 'azure',
+  }))
+
 export const requests = () => (expire(), state.requests)
+export const request = (reqId: string) => find(requests(), reqId)
 
 export const resources = () => (
   expire(),

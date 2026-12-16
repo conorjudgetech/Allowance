@@ -58,6 +58,18 @@ export interface Owner {
   frozen_at?: string | null
 }
 
+export interface Size {
+  kind: Kind
+  size: string
+  label: string
+  specs: string
+  monthly_cents: number
+  per_day_cents: number
+  hourly_micro: number
+  price_source: 'azure' | 'approximate'
+  price_checked_at: string | null
+}
+
 export interface Request {
   id: string
   agent_id: string

@@ -1,4 +1,4 @@
-import { type AnchorHTMLAttributes } from 'react'
+import { useSyncExternalStore, type AnchorHTMLAttributes } from 'react'
 
 const listeners = new Set<() => void>()
 const notify = () => listeners.forEach((fn) => fn())
@@ -9,6 +9,10 @@ export function navigate(to: string) {
   document.documentElement.scrollTop = 0
   notify()
 }
+
+const subscribe = (fn: () => void) => (listeners.add(fn), () => void listeners.delete(fn))
+// See also: https://react.dev/reference/react/useSyncExternalStore#subscribing-to-a-browser-api
+export const usePath = () => useSyncExternalStore(subscribe, () => location.pathname)
 
 export function Link({ to, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement> & { to: string }) {
   return (
