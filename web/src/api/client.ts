@@ -74,6 +74,7 @@ export const api = {
     call<Agent | { agent: Agent }>('POST', '/v1/agents', { name, rules: rulesOf(rules), assertion }).then(
       (a) => ('agent' in a ? a.agent : a),
     ),
+  removeAgent: (id: string) => call<void>('DELETE', `/v1/agents/${id}`),
   newKey: (id: string) => call<AgentKey>('POST', `/v1/agents/${id}/token`),
   putRules: (id: string, rules: Rules, assertion?: Assertion) =>
     call<Rules>('PUT', `/v1/agents/${id}/rules`, { ...rulesOf(rules), assertion }),

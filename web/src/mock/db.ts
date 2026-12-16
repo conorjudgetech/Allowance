@@ -167,6 +167,16 @@ export function addAgent(name: string, rules: T.Rules) {
   save({ kind: 'agent.created' })
   return a
 }
+export function removeAgent(agentId: string) {
+  const a = find(state.agents, agentId)
+  state.agents = state.agents.filter((x) => x !== a)
+  const cancel = { status: 'CANCELLED', decided_at: iso(now()) }
+  state.requests
+    .filter((r) => r.agent_id === a.id && r.status === 'PENDING')
+    .forEach((r) => Object.assign(r, cancel))
+  delete state.keys[a.id]
+  save({ kind: 'agent.deleted' })
+}
 export function newKey(agentId: string): T.AgentKey {
   const token = `alw_${crypto.randomUUID().replaceAll('-', '')}`
   state.keys[find(state.agents, agentId).id] = token

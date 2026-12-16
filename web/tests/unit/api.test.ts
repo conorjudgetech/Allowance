@@ -145,6 +145,16 @@ describe('the API client, against the mock', () => {
     expect(rulesOf({ ...rules, sentence: 'extra' } as typeof rules)).toEqual(rules)
   })
 
+  it('removes an agent: what it asked for is cancelled, and what it created keeps running', async () => {
+    await signUp()
+    const [claude] = await api.agents()
+    expect(await api.removeAgent(claude!.id)).toBeUndefined()
+    expect(await api.agents()).toEqual([])
+    expect((await api.requests())[0]).toMatchObject({ size_label: 'Database', status: 'CANCELLED' })
+    expect((await api.resources())[0]).toMatchObject({ name: 'staging-web', status: 'RUNNING' })
+    await expect(api.removeAgent(claude!.id)).rejects.toMatchObject({ status: 404 })
+  })
+
   it('takes an agent whether the API answers with it alone or with a key', async () => {
     await signUp()
     const agent = { id: 'a1', name: 'Codex', paused: false, paused_reason: null, rules, created_at: '' }

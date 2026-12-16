@@ -274,3 +274,18 @@ test('adding an agent sets its rules, then shows the command once with the key h
   await tab(page, 'Agents')
   await expect(page.getByRole('link', { name: /Codex/ })).toContainText('€0.00 of €50 a month')
 })
+
+test('with no agent yet, Home and Agents offer to add one', async ({ page }) => {
+  await signUp(page)
+  await tab(page, 'Agents')
+  await page.getByRole('link', { name: /Claude Code/ }).click()
+  await page.getByRole('button', { name: 'Remove agent' }).click()
+  const sure = page.getByRole('dialog', { name: 'Remove Claude Code?' })
+  await expect(sure).toContainText('Its key stops working. Its resources run until they are deleted.')
+  await sure.getByRole('button', { name: 'Remove' }).click()
+  await expect(page.getByText('No agents yet.')).toBeVisible()
+  await check(page, 'phone-18-no-agents')
+  await tab(page, 'Home')
+  await page.getByRole('link', { name: 'Add an agent' }).click()
+  await expect(page.getByRole('heading', { name: 'Add an agent' })).toBeVisible()
+})

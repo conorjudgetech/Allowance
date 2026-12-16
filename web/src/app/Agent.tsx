@@ -6,7 +6,7 @@ import { withStepUp } from '../api/passkeys'
 import { euro, euroShort } from '../lib/money'
 import { draftOf, KINDS, loosens, read, type Draft } from '../lib/rules'
 import { hidden, KIND_MANY, mcpCommand, percent } from '../lib/words'
-import { Back, Bar, Problems } from '../components/parts'
+import { Back, Bar, Confirm, Problem, Problems } from '../components/parts'
 import { useAction } from './action'
 import { navigate } from './router'
 
@@ -19,6 +19,9 @@ const command = (key: AgentKey) => key.command || mcpCommand(key.token, API_URL 
 export function AgentPage({ id }: { id: string }) {
   const { data: agents, error } = useLive(api.agents, 'agents')
   const spending = useLive(api.spending, 'spending').data
+  const [key, setKey] = useState<AgentKey | null>(null)
+  const [asking, ask] = useState<'key' | 'remove' | null>(null)
+  const { busy, problem, run } = useAction()
   const agent = agents?.find((a) => a.id === id)
   if (!agent)
     return (
@@ -28,6 +31,16 @@ export function AgentPage({ id }: { id: string }) {
         </header>
         {(agents || error) && <p className="error">{error?.message ?? 'Agent not found.'}</p>}
       </main>
+    )
+  if (key)
+    return (
+      <Connect
+        name={agent.name}
+        text={command(key)}
+        secret={key.token}
+        hint="Paste this in Terminal."
+        onDone={() => setKey(null)}
+      />
     )
   const limit = agent.rules.monthly_limit_cents
   const running = spending?.per_agent.find((p) => p.agent_id === id)?.running_monthly_cents ?? 0
@@ -48,7 +61,38 @@ export function AgentPage({ id }: { id: string }) {
           </p>
         </section>
         <RulesForm key={JSON.stringify(agent.rules)} agent={agent} />
+        {!asking && <Problem text={problem} />}
+        <div className="actions">
+          <button type="button" className="btn white" onClick={() => ask('key')}>
+            New key
+          </button>
+          <button type="button" className="btn white danger" onClick={() => ask('remove')}>
+            Remove agent
+          </button>
+        </div>
       </main>
+      {asking === 'key' && (
+        <Confirm
+          title={`New key for ${agent.name}?`}
+          text="The current key stops working."
+          yes="New key"
+          busy={busy}
+          problem={problem}
+          onYes={run(async () => (setKey(await api.newKey(agent.id)), ask(null)))}
+          onNo={() => ask(null)}
+        />
+      )}
+      {asking === 'remove' && (
+        <Confirm
+          title={`Remove ${agent.name}?`}
+          text="Its key stops working. Its resources run until they are deleted."
+          yes="Remove"
+          busy={busy}
+          problem={problem}
+          onYes={run(async () => (await api.removeAgent(agent.id), navigate('/agents')))}
+          onNo={() => ask(null)}
+        />
+      )}
     </>
   )
 }
