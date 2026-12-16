@@ -5,10 +5,12 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterable, Iterator
+from pathlib import Path
 from typing import Any
 
 log = logging.getLogger("allowance-pi")
 EVENTS_PATH = "/v1/events"
+LED_PATH = "/sys/class/leds/ACT"
 READ_TIMEOUT = 45.0
 WAIT_FOR = 600.0
 FAILED_FOR = 5.0
@@ -70,6 +72,70 @@ class Status:
             if not self.connected:
                 return OFFLINE
             return WAITING if self.waiting else RUNNING
+
+
+def lit(mode: str, t: float) -> bool:
+    if mode == RUNNING:
+        return True
+    if mode == WAITING:
+        return t % 1.0 < 0.5
+    if mode == OFFLINE:
+        return t % 2.0 < 0.15
+    if mode == FAILED:
+        return t % 0.2 < 0.1
+    return False
+
+
+# See also: https://www.kernel.org/doc/html/latest/leds/leds-class.html
+class Led:
+    def __init__(self, path: str | Path | None = None, inverted: bool = True) -> None:
+        self.path = Path(path or LED_PATH)
+        self.inverted = inverted
+        self.trigger: str | None = None
+        self.broken = False
+
+    def set(self, on: bool) -> None:
+        if self.broken:
+            return
+        try:
+            if self.trigger is None:
+                words = (self.path / "trigger").read_text().split()
+                self.trigger = next(w[1:-1] for w in words if w.startswith("["))
+                (self.path / "trigger").write_text("none")
+            (self.path / "brightness").write_text("1" if on != self.inverted else "0")
+        except (OSError, StopIteration) as e:
+            self.broken = True
+            log.warning("LED not available: %s", e)
+
+    def release(self) -> None:
+        if self.trigger is not None:
+            try:
+                (self.path / "trigger").write_text(self.trigger)
+            except OSError as e:
+                log.warning("LED trigger not restored: %s", e)
+            self.trigger = None
+
+
+def drive(
+    led: Led,
+    status: Status,
+    done: threading.Event,
+    tick: float = 0.05,
+    now: Callable[[], float] = time.monotonic,
+    wait: Callable[[float], object] | None = None,
+) -> None:
+    wait = wait or done.wait
+    shown = None
+    try:
+        while not done.is_set():
+            t = now()
+            on = lit(status.mode(t), t)
+            if on != shown:
+                led.set(on)
+                shown = on
+            wait(tick)
+    finally:
+        led.release()
 
 
 # See also: https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events/Using_server-sent_events#event_stream_format

@@ -1,4 +1,7 @@
+import itertools
 import threading
+
+import pytest
 
 from allowance_pi import light
 from allowance_pi.light import FAILED, OFFLINE, RUNNING, STOPPED, WAITING
@@ -86,6 +89,81 @@ def test_a_press_shows_stopped_at_once_or_flickers_if_it_failed():
     assert status.mode(10) == FAILED and status.mode(10 + light.FAILED_FOR) == RUNNING
     status.pressed(True, now=20)
     assert status.mode(20) == STOPPED
+
+
+def test_what_each_state_looks_like():
+    ticks = [i / 100 for i in range(400)]
+
+    def share_on(mode):
+        return sum(light.lit(mode, t) for t in ticks) / len(ticks)
+
+    assert share_on(RUNNING) == 1 and share_on(STOPPED) == 0
+    assert share_on(WAITING) == pytest.approx(0.5, abs=0.02)
+    assert share_on(OFFLINE) == pytest.approx(0.075, abs=0.02)
+    assert share_on(FAILED) == pytest.approx(0.5, abs=0.05)
+    flips = sum(light.lit(FAILED, a) != light.lit(FAILED, b) for a, b in itertools.pairwise(ticks))
+    assert flips >= 30
+
+
+@pytest.fixture
+def act(tmp_path):
+    (tmp_path / "trigger").write_text("none [mmc0] cpu")
+    (tmp_path / "brightness").write_text("0")
+    return tmp_path
+
+
+def test_the_led_takes_the_trigger_over_and_gives_it_back(act):
+    led = light.Led(act, inverted=False)
+    led.set(True)
+    assert (act / "trigger").read_text() == "none" and (act / "brightness").read_text() == "1"
+    led.set(False)
+    assert (act / "brightness").read_text() == "0"
+    led.release()
+    assert (act / "trigger").read_text() == "mmc0"
+
+
+def test_the_pi_5_led_is_inverted_by_default(act):
+    led = light.Led(act)
+    led.set(True)
+    assert (act / "brightness").read_text() == "0"
+    led.set(False)
+    assert (act / "brightness").read_text() == "1"
+
+
+def test_a_missing_led_is_not_an_error(tmp_path):
+    led = light.Led(tmp_path / "nope")
+    led.set(True)
+    led.set(False)
+    led.release()
+    assert led.broken
+
+
+def test_drive_shows_the_state_then_gives_the_led_back():
+    class Recorder:
+        def __init__(self):
+            self.shown, self.released = [], False
+
+        def set(self, on):
+            self.shown.append(on)
+
+        def release(self):
+            self.released = True
+
+    led, status, done, clock = Recorder(), light.Status(), threading.Event(), Clock()
+
+    def wait(seconds):
+        clock.t += seconds
+        if 1 <= clock.t < 1 + seconds:
+            status.apply("ready", {}, clock.t)
+        if 2 <= clock.t < 2 + seconds:
+            status.apply("owner.frozen", {}, clock.t)
+        if clock.t >= 3:
+            done.set()
+
+    light.drive(led, status, done, tick=0.05, now=clock.now, wait=wait)
+    assert led.shown[:2] == [True, False]
+    assert led.shown[-2:] == [True, False]
+    assert led.released
 
 
 def test_listen_follows_the_live_stream_with_the_device_key():
