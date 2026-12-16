@@ -154,6 +154,8 @@ export interface Problem {
   message: string
   errors?: string[]
 }
+
+export type Assertion = Record<string, unknown>
 export interface CeremonyOptions<T = PublicKeyCredentialRequestOptionsJSON> {
   public_key: T
 }

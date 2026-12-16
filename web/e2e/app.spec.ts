@@ -42,6 +42,56 @@ test('Home shows what waits for you, what is running against your limit, and wha
   await check(page, 'phone-01-home')
 })
 
+test('a waiting request shows its price, a smaller size, what it does to the limit, and the agent’s words', async ({
+  page,
+}) => {
+  await signUp(page)
+  await page.getByRole('link', { name: /Claude Code asks for/ }).click()
+  const sheet = page.getByRole('dialog', { name: 'Claude Code asks for a database' })
+  await expect(sheet.getByText('8 min left')).toBeVisible()
+  const size = sheet.getByRole('group', { name: 'Size' })
+  await expect(size.getByRole('button', { name: /^S0/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(size.getByRole('button', { name: /^S0/ })).toContainText('Asked · 10 DTUs, 250 GB')
+  await expect(size.getByRole('button', { name: /^Basic/ })).toContainText('Smaller · 5 DTUs, 2 GB')
+  await expect(sheet.locator('.price')).toHaveText('€13.42 a month')
+  await expect(sheet.getByText('Takes Claude Code to €25.39 of its €50')).toBeVisible()
+  await expect(sheet.getByText('“for the staging copy of the app”')).toBeVisible()
+  await expect(sheet.getByRole('button', { name: 'Approve' })).toBeVisible()
+  await expect(sheet.getByRole('button', { name: 'Decline' })).toBeVisible()
+  await check(page, 'phone-02-request')
+  await size.getByRole('button', { name: /^Basic/ }).click()
+  await expect(sheet.locator('.price')).toHaveText('€4.47 a month')
+  await expect(sheet.getByText('Takes Claude Code to €16.44 of its €50')).toBeVisible()
+  await check(page, 'phone-03-request-smaller')
+})
+
+test('approving exactly what was asked sends no size', async ({ page }) => {
+  await signUp(page)
+  await page.getByRole('link', { name: /Claude Code asks for/ }).click()
+  const approval = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/approval'))
+  await page.getByRole('dialog').getByRole('button', { name: 'Approve' }).click()
+  expect(((await approval).postDataJSON() as { size?: string }).size).toBeUndefined()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /Running now/ })).toContainText('€25.39')
+  await expect(page.getByRole('listitem').filter({ hasText: '14:28' })).toContainText('€13.42')
+})
+
+test('declining creates nothing, and the amount is struck through', async ({ page }) => {
+  await signUp(page)
+  await page.getByRole('link', { name: /Claude Code asks for/ }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Decline' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  const row = page.getByRole('listitem').filter({ hasText: '14:28' })
+  await expect(row).toContainText('Declined')
+  await expect(row.locator('.struck')).toHaveText('€13.42')
+  await expect(page.getByRole('link', { name: /Running now/ })).toContainText('€11.97')
+  await row.getByRole('link').click()
+  await expect(page.getByRole('dialog').getByRole('list', { name: 'Why' }).getByRole('listitem')).toHaveText([
+    'Requests over €10 a month need your approval.',
+    'You declined it at 14:30.',
+  ])
+})
+
 test('a refusal opens with every rule it broke, in the rules library’s words', async ({ page }) => {
   await signUp(page)
   await page.getByRole('listitem').filter({ hasText: 'Large GPU machine' }).getByRole('link').click()

@@ -49,6 +49,8 @@ export const forget = () => ((state = empty()), save())
 const id = (prefix: string) => `${prefix}-${String(state.seq++).padStart(4, '0')}`
 const find = <X extends { id: string }>(xs: X[], xid: string) =>
   xs.find((x) => x.id === xid) ?? fail(404, 'NOT_FOUND', 'Not found.')
+const waiting = (r: T.Request) =>
+  r.status === 'PENDING' || fail(409, 'NOT_WAITING', 'This request is no longer waiting for you.')
 
 const MANY: Record<T.Kind, string> = { server: 'servers', database: 'databases', gpu: 'GPU machines' }
 function said(code: T.ReasonCode, a: T.Agent, kind: T.Kind, cents: number, left: number): T.Reason {
@@ -179,6 +181,24 @@ export function context(reqId: string): T.Context {
     share_of_room_pct: room ? Math.round((r.monthly_cents / room) * 100) : 100,
     expires_on: dayKey(iso(now() + a.rules.lease_days * DAY)),
   }
+}
+export function approve(reqId: string, { assertion, size }: { assertion?: unknown; size?: string }) {
+  const r = request(reqId)
+  waiting(r)
+  if (!assertion) fail(422, 'INVALID_INPUT', 'Approving needs your passkey.')
+  if (size && !(at(r.kind, size) >= 0 && at(r.kind, size) < at(r.kind, r.size)))
+    fail(422, 'NOT_SMALLER', 'Only a smaller size of the same kind may be approved instead.')
+  r.decided_at = iso(now())
+  create(r, now(), size)
+  save({ kind: 'request.approved', request_id: r.id })
+  return r
+}
+export function decline(reqId: string) {
+  const r = request(reqId)
+  waiting(r)
+  Object.assign(r, { status: 'DECLINED', decided_at: iso(now()) })
+  save({ kind: 'request.declined', request_id: r.id })
+  return r
 }
 
 export const resources = () => (

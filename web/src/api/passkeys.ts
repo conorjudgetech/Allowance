@@ -1,5 +1,6 @@
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
 import { api, ApiError } from './client'
+import type { Assertion } from './types'
 
 export async function signUp(name: string) {
   const { public_key } = await api.registerOptions(name)
@@ -9,6 +10,12 @@ export async function signUp(name: string) {
 export async function signIn() {
   const { public_key } = await api.loginOptions()
   return api.loginVerify(await startAuthentication({ optionsJSON: public_key }))
+}
+
+export async function approveWithPasskey(id: string, size?: string) {
+  const { public_key } = await api.approvalOptions(id)
+  const assertion = (await startAuthentication({ optionsJSON: public_key })) as unknown as Assertion
+  return api.approve(id, assertion, size)
 }
 
 export function whatWentWrong(e: unknown): string {

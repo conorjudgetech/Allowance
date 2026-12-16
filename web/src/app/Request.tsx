@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react'
 import type { Request } from '../api/types'
 import { api } from '../api/client'
 import { useLive, useNow } from '../api/live'
+import { approveWithPasskey } from '../api/passkeys'
 import { when } from '../lib/dates'
 import { euro } from '../lib/money'
 import { asks, happened, mark, percent, takesTo, timeLeft } from '../lib/words'
 import { ResourceRow } from '../components/Feed'
-import { Bar, Clock, CloseButton, Cross, Sheet, Tile } from '../components/parts'
+import { Bar, Clock, CloseButton, Cross, Problem, Sheet, Tile } from '../components/parts'
+import { useAction } from './action'
 import { navigate } from './router'
 
 export const openedByItself = new Set<string>()
@@ -40,6 +42,7 @@ function Ask({ r, onClose }: { r: Request; onClose: () => void }) {
   const sizes = useLive(api.catalogue, 'catalogue').data
   const now = useNow()
   const [smaller, setSmaller] = useState(false)
+  const { busy, problem, run } = useAction()
   const chosen = smaller && cheaper ? cheaper : null
   const price = chosen?.monthly_cents ?? r.monthly_cents
   const about = (which: string, size: string) =>
@@ -80,6 +83,28 @@ function Ask({ r, onClose }: { r: Request; onClose: () => void }) {
         </>
       )}
       {r.reason.trim() && <p className="said">“{r.reason.trim()}”</p>}
+      <Problem text={problem} />
+      {typeof window.PublicKeyCredential !== 'function' && (
+        <p className="text">This browser cannot use a passkey. Approve on your phone.</p>
+      )}
+      <div className="pair">
+        <button
+          type="button"
+          className="btn"
+          disabled={busy}
+          onClick={run(async () => (await api.decline(r.id), onClose()))}
+        >
+          Decline
+        </button>
+        <button
+          type="button"
+          className="btn primary"
+          disabled={busy || typeof window.PublicKeyCredential !== 'function'}
+          onClick={run(async () => (await approveWithPasskey(r.id, chosen?.size), onClose()))}
+        >
+          Approve
+        </button>
+      </div>
     </Sheet>
   )
 }

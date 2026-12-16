@@ -364,6 +364,11 @@ li:last-child > .row .in,
 .btn.white {
   background: var(--card);
 }
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
 .actions {
   margin-top: 20px;
   display: grid;
@@ -548,6 +553,9 @@ dialog.sheet::backdrop {
 .sheet .list {
   margin-top: 12px;
   text-align: left;
+}
+.sheet .pair {
+  margin-top: 16px;
 }
 .sheet .text {
   margin-top: 4px;

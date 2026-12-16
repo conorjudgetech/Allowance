@@ -1,5 +1,6 @@
 import type {
   Agent,
+  Assertion,
   CeremonyOptions,
   Context,
   Me,
@@ -61,6 +62,10 @@ export const api = {
   requests: () => list<Request>('/v1/requests'),
   request: (id: string) => call<Request>('GET', `/v1/requests/${id}`),
   context: (id: string) => call<Context>('GET', `/v1/requests/${id}/context`),
+  approvalOptions: (id: string) => call<CeremonyOptions>('POST', `/v1/requests/${id}/approval/options`),
+  approve: (id: string, assertion: Assertion, size?: string) =>
+    call<Request>('POST', `/v1/requests/${id}/approval`, { assertion, size }),
+  decline: (id: string) => call<Request>('POST', `/v1/requests/${id}/decline`),
 
   resources: () => list<Resource>('/v1/resources'),
 

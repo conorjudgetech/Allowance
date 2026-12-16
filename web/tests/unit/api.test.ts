@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import { http, HttpResponse } from 'msw'
-import { api, ApiError } from '../../src/api/client'
+import { api, API_URL, ApiError } from '../../src/api/client'
 import { server } from '../setup'
 
 const signUp = async () => (await api.registerOptions('Conor'), api.registerVerify({}))
+const yes = { id: 'passkey', response: {} }
 const waiting = async () => (await api.requests()).find((r) => r.status === 'PENDING')!
 
 describe('the API client, against the mock', () => {
@@ -66,6 +67,45 @@ describe('the API client, against the mock', () => {
       specs: '10 DTUs, 250 GB',
       monthly_cents: 1342,
     })
+  })
+
+  it('approves with the passkey: the assertion, and a smaller size when asked for one', async () => {
+    await signUp()
+    const db = await waiting()
+    const sent = vi.spyOn(globalThis, 'fetch')
+    const { public_key } = await api.approvalOptions(db.id)
+    expect(public_key.userVerification).toBe('required')
+    const approved = await api.approve(db.id, yes, 'Basic')
+    expect(approved).toMatchObject({ status: 'CREATED', size: 'S0' })
+    expect(approved.reasons.at(-1)).toEqual({
+      code: 'APPROVED_SMALLER',
+      message: 'Approved as Small database (Basic) at €4.47 a month instead of S0.',
+    })
+    const [url, init] = sent.mock.calls.at(-1)!
+    expect(url).toBe(`${API_URL}/v1/requests/${db.id}/approval`)
+    expect(JSON.parse(String(init!.body))).toEqual({ assertion: yes, size: 'Basic' })
+    const made = (await api.resources()).find((x) => x.request_id === db.id)
+    expect(made).toMatchObject({
+      size: 'Basic',
+      size_label: 'Small database',
+      monthly_cents: 447,
+      status: 'RUNNING',
+    })
+    await expect(api.decline(db.id)).rejects.toMatchObject({ status: 409, problem: { code: 'NOT_WAITING' } })
+  })
+
+  it('sends no size when approving exactly what was asked, and refuses a bigger one', async () => {
+    await signUp()
+    const db = await waiting()
+    await expect(api.approve(db.id, yes, 'S2')).rejects.toMatchObject({ status: 422 })
+    const sent = vi.spyOn(globalThis, 'fetch')
+    await api.approve(db.id, yes)
+    expect(JSON.parse(String(sent.mock.calls.at(-1)![1]!.body))).toEqual({ assertion: yes })
+  })
+
+  it('declines', async () => {
+    await signUp()
+    expect(await api.decline((await waiting()).id)).toMatchObject({ status: 'DECLINED' })
   })
 
   it('reads a list whether the API sends it bare or as a page', async () => {
