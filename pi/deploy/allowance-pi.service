@@ -1,0 +1,17 @@
+[Unit]
+Description=Allowance stop button (a USB button or the Pi's power button stops every agent)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=/etc/allowance-pi.env
+WorkingDirectory=/opt/allowance-pi
+ExecStart=/usr/bin/python3 -m allowance_pi.button
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
