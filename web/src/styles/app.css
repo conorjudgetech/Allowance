@@ -946,6 +946,113 @@ dialog.sheet::backdrop {
   border-radius: 24px;
 }
 
+@media (min-width: 900px) {
+  .page {
+    max-width: 720px;
+    margin: 0 0 0 232px;
+    padding: 28px 40px 56px;
+  }
+  .page.bare {
+    padding-bottom: 56px;
+  }
+  .page.welcome {
+    margin: 0 auto;
+    max-width: 480px;
+  }
+  .page.home {
+    max-width: 1120px;
+  }
+  .wide {
+    display: block;
+  }
+  .page .top .brand,
+  .page .top .avatar,
+  .narrow {
+    display: none;
+  }
+
+  .tabs,
+  main.bare ~ .tabs {
+    top: 0;
+    bottom: 0;
+    left: 0;
+    right: auto;
+    width: 232px;
+    margin: 0;
+    padding: 28px 16px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .tabs::before {
+    display: none;
+  }
+  .tabs .brand {
+    display: flex;
+    margin: 0 8px 28px;
+    font-size: 20px;
+    line-height: 32px;
+  }
+  .tabs a {
+    height: 44px;
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 12px;
+    padding: 0 12px;
+    border-radius: 12px;
+    background: none;
+    box-shadow: none;
+    font-size: 15px;
+    font-weight: 500;
+    line-height: 20px;
+  }
+  .tabs a:hover {
+    background: var(--press);
+  }
+  .tabs a[aria-current='page'] {
+    background: var(--card);
+    box-shadow: 0 1px 3px rgba(20, 20, 20, 0.08);
+  }
+  .tabs .account {
+    display: flex;
+    margin-top: auto;
+    color: var(--ink);
+  }
+  .tabs .account .avatar {
+    width: 28px;
+    height: 28px;
+    margin-left: -2px;
+    font-size: 13px;
+    box-shadow: 0 0 0 1px var(--line);
+  }
+
+  dialog.sheet {
+    inset: 0;
+    margin: auto;
+    width: 440px;
+    max-width: calc(100% - 32px);
+    height: fit-content;
+    max-height: calc(100dvh - 64px);
+    padding-top: 10px;
+    border-radius: 28px;
+  }
+  .sheet .grab {
+    display: none;
+  }
+}
+
+@media (min-width: 1100px) {
+  .split {
+    display: grid;
+    grid-template-columns: 340px minmax(0, 1fr);
+    gap: 0 32px;
+    align-items: start;
+  }
+  .split .feed > .dayname:first-child {
+    margin-top: 12px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
