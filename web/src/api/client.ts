@@ -66,8 +66,11 @@ export const api = {
   loginOptions: () => call<CeremonyOptions>('POST', '/v1/auth/login/options'),
   loginVerify: (credential: unknown) => call<Me>('POST', '/v1/auth/login/verify', { credential }),
   stepUpOptions: () => call<CeremonyOptions>('POST', '/v1/auth/step-up/options'),
+  signOut: () => call<void>('POST', '/v1/auth/logout'),
 
   owner: () => call<Owner>('GET', '/v1/owner'),
+  setCap: (monthly_cap_cents: number, assertion?: Assertion) =>
+    call<Owner>('PATCH', '/v1/owner', { monthly_cap_cents, assertion }),
   stop: (frozen: boolean, assertion?: Assertion) =>
     call<Owner>('PUT', '/v1/owner/freeze', { frozen, assertion }),
 

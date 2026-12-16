@@ -155,9 +155,25 @@ export const signInAgain = () =>
   state.owner
     ? ((state.signedIn = true), save(), me())
     : fail(401, 'UNKNOWN_PASSKEY', 'Create an account first.')
+export const signOut = () => ((state.signedIn = false), save())
 export const me = (): T.Me => ({ id: state.owner!.id, display_name: state.owner!.display_name })
 
 export const owner = () => state.owner!
+export function setCap({
+  monthly_cap_cents: cap,
+  assertion,
+}: {
+  monthly_cap_cents: number
+  assertion?: unknown
+}) {
+  const o = state.owner!
+  if (!Number.isInteger(cap) || cap < 0 || cap > 100_000)
+    fail(422, 'INVALID_INPUT', 'The limit must be from €0 to €1,000.')
+  if (cap > o.monthly_cap_cents) stepUp(assertion)
+  o.monthly_cap_cents = cap
+  save({ kind: 'owner.updated' })
+  return o
+}
 export function stop(frozen: boolean, assertion: unknown): T.Owner {
   const [o, t] = [state.owner!, now()]
   if (frozen === o.frozen) return o

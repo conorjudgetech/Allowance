@@ -177,6 +177,28 @@ describe('the API client, against the mock', () => {
     await expect(api.removeAgent(claude!.id)).rejects.toMatchObject({ status: 404 })
   })
 
+  it('lowers the limit for all agents at once, and raises it only with the passkey', async () => {
+    await signUp()
+    expect(await api.setCap(7000)).toMatchObject({ monthly_cap_cents: 7000 })
+    await expect(api.setCap(9000)).rejects.toMatchObject({
+      status: 403,
+      problem: { code: 'STEP_UP_REQUIRED' },
+    })
+    const sent = vi.spyOn(globalThis, 'fetch')
+    expect(await api.setCap(9000, yes)).toMatchObject({ monthly_cap_cents: 9000 })
+    const [url, init] = sent.mock.calls.at(-1)!
+    expect([url, init!.method]).toEqual([`${API_URL}/v1/owner`, 'PATCH'])
+    expect(JSON.parse(String(init!.body))).toEqual({ monthly_cap_cents: 9000, assertion: yes })
+    await expect(api.setCap(100_001, yes)).rejects.toMatchObject({ status: 422 })
+  })
+
+  it('signs out, and then needs the passkey again', async () => {
+    await signUp()
+    expect(await api.signOut()).toBeUndefined()
+    await expect(api.me()).rejects.toMatchObject({ status: 401 })
+    expect(await api.loginVerify({})).toMatchObject({ display_name: 'Conor' })
+  })
+
   it('takes an agent whether the API answers with it alone or with a key', async () => {
     await signUp()
     const agent = { id: 'a1', name: 'Codex', paused: false, paused_reason: null, rules, created_at: '' }

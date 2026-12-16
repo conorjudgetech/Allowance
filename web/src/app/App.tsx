@@ -3,6 +3,7 @@ import { api } from '../api/client'
 import { connectLive, onLive, useLive } from '../api/live'
 import { Tabs } from '../components/parts'
 import { navigate, useDisplay, usePath } from './router'
+import { Account } from './Account'
 import { AddAgent, AgentPage } from './Agent'
 import { Agents } from './Agents'
 import { Home } from './Home'
@@ -61,6 +62,8 @@ export function App() {
       )
     ) : page === 'spending' ? (
       <Spending />
+    ) : page === 'account' ? (
+      <Account me={me.data} />
     ) : (
       <Home me={me.data} />
     )
