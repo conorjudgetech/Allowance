@@ -3,6 +3,18 @@ import socket
 import threading
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
+
+EV_SYN, EV_KEY, EV_MSC = 0, 1, 4
+KEY_ENTER, KEY_A, KEY_POWER = 28, 30, 116
+
+
+def key(code: int, value: int = 1) -> SimpleNamespace:
+    return SimpleNamespace(type=EV_KEY, code=code, value=value)
+
+
+SCAN = SimpleNamespace(type=EV_MSC, code=4, value=0x70028)
+SYNC = SimpleNamespace(type=EV_SYN, code=0, value=0)
 
 
 def sse(kind: str, **fields: object) -> str:
@@ -86,3 +98,31 @@ class Clock:
         self.t += seconds
         if self.on_sleep:
             self.on_sleep(len(self.sleeps))
+
+
+class FakeDevice:
+    def __init__(self, path: str, name: str, events=(), before: Callable[[], object] | None = None):
+        self.path, self.name, self.events, self.before = path, name, list(events), before
+        self.grabbed = self.closed = False
+
+    def grab(self) -> None:
+        self.grabbed = True
+
+    def close(self) -> None:
+        self.closed = True
+
+    def read_loop(self):
+        if self.before:
+            self.before()
+        yield from self.events
+
+
+def fake_evdev(*devices: FakeDevice) -> SimpleNamespace:
+    by_path = {d.path: d for d in devices}
+
+    def input_device(path: str) -> FakeDevice:
+        if path not in by_path:
+            raise FileNotFoundError(2, "No such file or directory", path)
+        return by_path[path]
+
+    return SimpleNamespace(InputDevice=input_device, list_devices=lambda: list(by_path))
