@@ -4,6 +4,8 @@ import type {
   Assertion,
   CeremonyOptions,
   Context,
+  Device,
+  DeviceToken,
   Me,
   Owner,
   Problem,
@@ -99,4 +101,8 @@ export const api = {
 
   spending: () => call<Spending>('GET', '/v1/spending'),
   catalogue: () => list<Size>('/v1/catalogue'),
+
+  devices: () => list<Device>('/v1/devices'),
+  addDevice: (name: string) => call<DeviceToken>('POST', '/v1/devices', { name }),
+  removeDevice: (id: string) => call<void>('DELETE', `/v1/devices/${id}`),
 }

@@ -228,6 +228,15 @@ describe('the API client, against the mock', () => {
     })
   })
 
+  it('adds and removes a stop button, whose key is shown once', async () => {
+    await signUp()
+    const { device, token } = await api.addDevice('Pi stop button')
+    expect(token).toMatch(/^dev_/)
+    expect(await api.devices()).toEqual([device])
+    expect(await api.removeDevice(device.id)).toBeUndefined()
+    expect(await api.devices()).toEqual([])
+  })
+
   it('says what went wrong in a sentence, even offline or without one from the API', async () => {
     vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new TypeError('Failed to fetch'))
     const offline = await api.me().catch((e: unknown) => e)

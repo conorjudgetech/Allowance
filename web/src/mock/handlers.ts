@@ -76,6 +76,9 @@ export const handlers = [
   route('post', '/v1/resources/:id/release', ({ id }) => db.letGo(id)),
   route('get', '/v1/spending', db.spending),
   route('get', '/v1/catalogue', db.catalogue, true),
+  route('get', '/v1/devices', db.devices),
+  route('post', '/v1/devices', ({ body }) => db.addDevice(body.name)),
+  route('delete', '/v1/devices/:id', ({ id }) => db.removeDevice(id)),
 ]
 
 export const liveHandler = () =>

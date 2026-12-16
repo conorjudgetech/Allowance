@@ -317,3 +317,15 @@ export function spending(): T.Spending {
     credit_runs_out_on: out ? dayKey(iso(out)) : null,
   }
 }
+
+export const devices = () => state.devices
+export function addDevice(name: string): T.DeviceToken {
+  const device = { id: id('dev'), name, created_at: iso(now()), last_seen_at: null }
+  state.devices.push(device)
+  save()
+  return { device, token: `dev_${crypto.randomUUID().replaceAll('-', '')}` }
+}
+export function removeDevice(devId: string) {
+  state.devices = state.devices.filter((d) => d.id !== devId)
+  save()
+}

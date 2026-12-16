@@ -341,6 +341,38 @@ test('stopping all agents asks first, deletes what they made, and restarting nee
   await expect(page.getByRole('region', { name: 'All agents stopped' })).toHaveCount(0)
 })
 
+test('the account holds the limit for all agents, stop buttons and signing out', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await signUp(page)
+  await page.getByRole('link', { name: 'Account' }).click()
+  await expect(page.getByRole('heading', { name: 'Account' })).toBeVisible()
+  await expect(page.getByLabel('Limit for all agents')).toHaveValue('€100')
+  await check(page, 'phone-17-account')
+  await page.getByLabel('Limit for all agents').fill('70')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('button', { name: 'Save' })).toHaveCount(0)
+  await expect(page.getByLabel('Limit for all agents')).toHaveValue('€70')
+  await page.getByLabel('New stop button').fill('Desk button')
+  await page.getByRole('button', { name: 'Add' }).click()
+  await expect(page.getByRole('heading', { name: 'Connect Desk button' })).toBeVisible()
+  await expect(page.locator('code')).toHaveText('dev_••••••••••••')
+  await page.getByRole('button', { name: 'Copy' }).click()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^dev_[0-9a-f]{32}$/)
+  await page.getByRole('button', { name: 'Done' }).click()
+  const button = page.getByRole('listitem').filter({ hasText: 'Desk button' })
+  await expect(button).toContainText('Not pressed yet')
+  await button.getByRole('button', { name: 'Remove Desk button' }).click()
+  await expect(button).toHaveCount(0)
+  await page.getByRole('link', { name: 'Done' }).click()
+  await expect(page.getByRole('link', { name: /Running now/ })).toContainText('of €70 a month')
+  await page.getByRole('link', { name: 'Account' }).click()
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await expect(page.getByRole('button', { name: 'Create account' })).toBeVisible()
+})
+
 test('with no agent yet, Home and Agents offer to add one', async ({ page }) => {
   await signUp(page)
   await tab(page, 'Agents')
