@@ -1,4 +1,13 @@
-import type { Request, Resource } from '../../src/api/types'
+import type { Request, Resource, Rules } from '../../src/api/types'
+
+export const rules: Rules = {
+  monthly_limit_cents: 5000,
+  per_resource_limit_cents: 2000,
+  ask_above_cents: 1000,
+  kinds: ['server', 'database'],
+  lease_days: 7,
+  max_per_hour: 10,
+}
 
 export const request = (over: Partial<Request> = {}): Request => ({
   id: 'req-0404',

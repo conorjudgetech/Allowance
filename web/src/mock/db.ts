@@ -1,6 +1,7 @@
 import type * as T from '../api/types'
 import { dayKey, daysOf } from '../lib/dates'
 import { euroShort } from '../lib/money'
+import { loosens, problems } from '../lib/rules'
 
 const fail = (status: number, code: string, message: string): never => {
   throw Object.assign(new Error(message), { status, code })
@@ -50,6 +51,7 @@ export const forget = () => ((state = empty()), save())
 const id = (prefix: string) => `${prefix}-${String(state.seq++).padStart(4, '0')}`
 const find = <X extends { id: string }>(xs: X[], xid: string) =>
   xs.find((x) => x.id === xid) ?? fail(404, 'NOT_FOUND', 'Not found.')
+const stepUp = (assertion: unknown) => assertion || fail(403, 'STEP_UP_REQUIRED', 'This needs your passkey.')
 const waiting = (r: T.Request) =>
   r.status === 'PENDING' || fail(409, 'NOT_WAITING', 'This request is no longer waiting for you.')
 
@@ -158,6 +160,14 @@ export const me = (): T.Me => ({ id: state.owner!.id, display_name: state.owner!
 export const owner = () => state.owner!
 
 export const agents = () => state.agents
+export function putRules(agentId: string, { assertion, ...rules }: T.Rules & { assertion?: unknown }) {
+  const a = find(state.agents, agentId)
+  if (problems(rules).length) fail(422, 'INVALID_RULES', problems(rules).join(' '))
+  if (loosens(a.rules, rules)) stepUp(assertion)
+  a.rules = rules
+  save({ kind: 'agent.updated' })
+  return rules
+}
 
 export const catalogue = (): T.Size[] =>
   SIZES.map(([kind, size, label, monthly_cents, specs]) => ({

@@ -130,6 +130,14 @@ export const Problem = ({ text }: { text?: string }) =>
     </p>
   ) : null
 
+export const Problems = ({ lines }: { lines: string[] }) => (
+  <ul className="problems" aria-live="polite">
+    {lines.filter(Boolean).map((line) => (
+      <li key={line}>{line}</li>
+    ))}
+  </ul>
+)
+
 export function Sheet({
   label,
   onClose,

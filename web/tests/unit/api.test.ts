@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { http, HttpResponse } from 'msw'
-import { api, API_URL, ApiError } from '../../src/api/client'
+import { api, API_URL, ApiError, rulesOf } from '../../src/api/client'
 import { server } from '../setup'
+import { rules } from './fixtures'
 
 const signUp = async () => (await api.registerOptions('Conor'), api.registerVerify({}))
 const yes = { id: 'passkey', response: {} }
@@ -118,6 +119,30 @@ describe('the API client, against the mock', () => {
       status: 409,
       problem: { code: 'NOT_RUNNING' },
     })
+  })
+
+  it('needs the passkey to loosen the rules, not to tighten them, and refuses rules that cannot hold', async () => {
+    await signUp()
+    const [claude] = await api.agents()
+    expect(await api.putRules(claude!.id, { ...rules, ask_above_cents: 500 })).toMatchObject({
+      ask_above_cents: 500,
+    })
+    const gpu = { ...rules, kinds: [...rules.kinds, 'gpu' as const] }
+    await expect(api.putRules(claude!.id, gpu)).rejects.toMatchObject({
+      status: 403,
+      problem: { code: 'STEP_UP_REQUIRED' },
+    })
+    expect(await api.putRules(claude!.id, gpu, yes)).toMatchObject({ kinds: ['server', 'database', 'gpu'] })
+    await expect(
+      api.putRules(claude!.id, { ...rules, per_resource_limit_cents: 9000 }),
+    ).rejects.toMatchObject({
+      status: 422,
+      message: '“Refuse above” cannot be more than the monthly limit.',
+    })
+  })
+
+  it('sends only the fields of Rules', () => {
+    expect(rulesOf({ ...rules, sentence: 'extra' } as typeof rules)).toEqual(rules)
   })
 
   it('reads a list whether the API sends it bare or as a page', async () => {

@@ -9,6 +9,7 @@ import type {
   RegisterOptions,
   Request,
   Resource,
+  Rules,
   Size,
   Spending,
 } from './types'
@@ -47,6 +48,15 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 const list = <T>(path: string) =>
   call<T[] | { items: T[] }>('GET', path).then((x) => (Array.isArray(x) ? x : x.items))
 
+export const rulesOf = (r: Rules): Rules => ({
+  monthly_limit_cents: r.monthly_limit_cents,
+  per_resource_limit_cents: r.per_resource_limit_cents,
+  ask_above_cents: r.ask_above_cents,
+  kinds: r.kinds,
+  lease_days: r.lease_days,
+  max_per_hour: r.max_per_hour,
+})
+
 export const api = {
   me: () => call<Me>('GET', '/v1/me'),
   registerOptions: (display_name: string) =>
@@ -54,10 +64,13 @@ export const api = {
   registerVerify: (credential: unknown) => call<Me>('POST', '/v1/auth/register/verify', { credential }),
   loginOptions: () => call<CeremonyOptions>('POST', '/v1/auth/login/options'),
   loginVerify: (credential: unknown) => call<Me>('POST', '/v1/auth/login/verify', { credential }),
+  stepUpOptions: () => call<CeremonyOptions>('POST', '/v1/auth/step-up/options'),
 
   owner: () => call<Owner>('GET', '/v1/owner'),
 
   agents: () => list<Agent>('/v1/agents'),
+  putRules: (id: string, rules: Rules, assertion?: Assertion) =>
+    call<Rules>('PUT', `/v1/agents/${id}/rules`, { ...rulesOf(rules), assertion }),
 
   requests: () => list<Request>('/v1/requests'),
   request: (id: string) => call<Request>('GET', `/v1/requests/${id}`),
