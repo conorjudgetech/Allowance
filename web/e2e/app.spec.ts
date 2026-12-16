@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { at, call, check, passkey, signUp, tab } from './helpers'
+import { at, call, check, mock, passkey, signUp, tab } from './helpers'
 
 test('signing in asks for a name and a passkey, and nothing else', async ({ page }) => {
   await passkey(page)
@@ -273,6 +273,25 @@ test('adding an agent sets its rules, then shows the command once with the key h
   await expect(page.getByText('claude mcp add')).toHaveCount(0)
   await tab(page, 'Agents')
   await expect(page.getByRole('link', { name: /Codex/ })).toContainText('€0.00 of €50 a month')
+})
+
+test('a paused agent says why on Home and on its page, and resumes with the passkey', async ({ page }) => {
+  await signUp(page)
+  await mock(page, (state) => {
+    state.agents[0]!.paused = true
+    state.agents[0]!.paused_reason =
+      "Claude Code asked for the same server 3 times in 2 minutes. It looks stuck, so it's paused."
+  })
+  const card = page.getByRole('link', { name: /Claude Code is paused/ })
+  await expect(card).toContainText('Asked for the same server 3 times in 2 minutes.')
+  await check(page, 'phone-14-paused')
+  await card.click()
+  await expect(page.getByRole('heading', { name: 'Claude Code' })).toBeVisible()
+  await expect(page.getByText('Asked for the same server 3 times in 2 minutes.')).toBeVisible()
+  await page.getByRole('button', { name: 'Resume' }).click()
+  await expect(page.getByRole('button', { name: 'Resume' })).toHaveCount(0)
+  await tab(page, 'Home')
+  await expect(page.getByRole('link', { name: /is paused/ })).toHaveCount(0)
 })
 
 test('with no agent yet, Home and Agents offer to add one', async ({ page }) => {

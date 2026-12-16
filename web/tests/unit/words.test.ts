@@ -10,6 +10,7 @@ import {
   kindsLine,
   mark,
   mcpCommand,
+  pausedWhy,
   percent,
   resourceNote,
   stopLine,
@@ -18,7 +19,7 @@ import {
   timeLeft,
   usedLine,
 } from '../../src/lib/words'
-import { request, resource } from './fixtures'
+import { agent, request, resource } from './fixtures'
 
 const now = Date.parse('2026-12-13T14:30:00Z')
 
@@ -116,6 +117,18 @@ describe('resources, agents and the month', () => {
     expect(kindsLine(['gpu', 'server', 'database'])).toBe('Servers, databases, GPU machines')
     expect(kindsLine(['gpu'])).toBe('GPU machines')
     expect(kindsLine([])).toBe('Nothing')
+  })
+
+  it('says why an agent is paused, whether the API sends a sentence or a code', () => {
+    const paused = (paused_reason: string | null) => agent({ paused: true, paused_reason })
+    expect(pausedWhy(paused('Paused: it kept asking for the same thing.'))).toBe(
+      'It kept asking for the same thing.',
+    )
+    expect(pausedWhy(paused('Claude Code asked too often. Paused.'))).toBe('Asked too often.')
+    expect(pausedWhy(paused('It asked too often.'))).toBe('It asked too often.')
+    expect(pausedWhy(paused('LOOP'))).toBe('It kept asking for the same thing.')
+    expect(pausedWhy(paused('RATE_LIMIT'))).toBe('')
+    expect(pausedWhy(paused(null))).toBe('')
   })
 
   it('writes the command that connects Claude Code, and hides the key in it on screen', () => {

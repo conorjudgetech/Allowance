@@ -1,5 +1,13 @@
 import { expect, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
+import type { Agent, Owner, Request, Resource } from '../src/api/types'
+
+interface MockState {
+  owner: Owner
+  agents: Agent[]
+  requests: Request[]
+  resources: Resource[]
+}
 
 export async function passkey(page: Page) {
   const cdp = await page.context().newCDPSession(page)
@@ -29,6 +37,15 @@ export async function signUp(page: Page) {
 
 export const tab = (page: Page, name: 'Home' | 'Resources' | 'Agents') =>
   page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name }).click()
+
+export async function mock(page: Page, change: (state: MockState) => void) {
+  await page.evaluate(`(() => {
+    const state = JSON.parse(localStorage.getItem('allowance-cloud-mock'))
+    ;(${change.toString()})(state)
+    localStorage.setItem('allowance-cloud-mock', JSON.stringify(state))
+  })()`)
+  await page.reload()
+}
 
 export const call = (page: Page, method: string, path: string, body?: object) =>
   page.evaluate(

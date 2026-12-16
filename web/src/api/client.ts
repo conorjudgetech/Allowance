@@ -78,6 +78,7 @@ export const api = {
   newKey: (id: string) => call<AgentKey>('POST', `/v1/agents/${id}/token`),
   putRules: (id: string, rules: Rules, assertion?: Assertion) =>
     call<Rules>('PUT', `/v1/agents/${id}/rules`, { ...rulesOf(rules), assertion }),
+  resume: (id: string, assertion: Assertion) => call<Agent>('POST', `/v1/agents/${id}/resume`, { assertion }),
 
   requests: () => list<Request>('/v1/requests'),
   request: (id: string) => call<Request>('GET', `/v1/requests/${id}`),

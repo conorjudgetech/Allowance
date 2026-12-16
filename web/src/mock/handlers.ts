@@ -61,6 +61,7 @@ export const handlers = [
   route('delete', '/v1/agents/:id', ({ id }) => db.removeAgent(id)),
   route('post', '/v1/agents/:id/token', ({ id }) => db.newKey(id)),
   route('put', '/v1/agents/:id/rules', ({ id, body }) => db.putRules(id, body)),
+  route('post', '/v1/agents/:id/resume', ({ id, body }) => db.resume(id, body.assertion)),
   route('get', '/v1/requests', db.requests),
   route('get', '/v1/requests/:id', ({ id }) => db.request(id)),
   route('get', '/v1/requests/:id/context', ({ id }) => db.context(id)),

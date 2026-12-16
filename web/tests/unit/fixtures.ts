@@ -1,4 +1,4 @@
-import type { Request, Resource, Rules } from '../../src/api/types'
+import type { Agent, Request, Resource, Rules } from '../../src/api/types'
 
 export const rules: Rules = {
   monthly_limit_cents: 5000,
@@ -8,6 +8,16 @@ export const rules: Rules = {
   lease_days: 7,
   max_per_hour: 10,
 }
+
+export const agent = (over: Partial<Agent> = {}): Agent => ({
+  id: 'agt-1',
+  name: 'Claude Code',
+  paused: false,
+  paused_reason: null,
+  rules,
+  created_at: '2026-12-01T09:00:00Z',
+  ...over,
+})
 
 export const request = (over: Partial<Request> = {}): Request => ({
   id: 'req-0404',

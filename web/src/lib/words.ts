@@ -1,4 +1,4 @@
-import type { Kind, Request, Resource, Status } from '../api/types'
+import type { Agent, Kind, Request, Resource, Status } from '../api/types'
 import { dayMonth, soon, time } from './dates'
 import { euro, euroShort } from './money'
 import { KINDS } from './rules'
@@ -89,6 +89,15 @@ export function kindsLine(kinds: Kind[]): string {
     i === 0 || k === 'gpu' ? KIND_MANY[k] : KIND_MANY[k].toLowerCase(),
   )
   return words.join(', ') || 'Nothing'
+}
+
+export function pausedWhy(a: Agent): string {
+  const why = a.paused_reason?.trim() ?? ''
+  if (/^[A-Z_]*$/.test(why)) return why === 'LOOP' ? 'It kept asking for the same thing.' : ''
+  const first = (why.match(/^.*?[.!?](?=\s|$)/)?.[0] ?? why)
+    .replace(`${a.name} `, '')
+    .replace(/^Paused:\s*/, '')
+  return first.charAt(0).toUpperCase() + first.slice(1)
 }
 
 export const mcpCommand = (token: string, apiUrl: string) =>

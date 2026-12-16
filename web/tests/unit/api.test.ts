@@ -145,6 +145,19 @@ describe('the API client, against the mock', () => {
     expect(rulesOf({ ...rules, sentence: 'extra' } as typeof rules)).toEqual(rules)
   })
 
+  it('adds an agent and makes it a key, shown with the command that connects it', async () => {
+    await signUp()
+    const codex = await api.addAgent('Codex', rules)
+    expect(codex).toMatchObject({ name: 'Codex', paused: false, rules })
+    const { token, command } = await api.newKey(codex.id)
+    expect(command).toBe(
+      `claude mcp add --transport http allowance https://api.allowance.pro/mcp --header "Authorization: Bearer ${token}"`,
+    )
+    expect(JSON.stringify(await api.agents())).not.toContain(token)
+    await expect(api.resume(codex.id, undefined as never)).rejects.toMatchObject({ status: 403 })
+    expect(await api.resume(codex.id, yes)).toMatchObject({ paused: false })
+  })
+
   it('removes an agent: what it asked for is cancelled, and what it created keeps running', async () => {
     await signUp()
     const [claude] = await api.agents()

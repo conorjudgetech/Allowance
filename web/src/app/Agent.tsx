@@ -2,11 +2,11 @@ import { useState, type ChangeEvent } from 'react'
 import type { Agent, AgentKey, Kind, Rules } from '../api/types'
 import { api, API_URL, rulesOf } from '../api/client'
 import { useLive } from '../api/live'
-import { withStepUp } from '../api/passkeys'
+import { stepUp, withStepUp } from '../api/passkeys'
 import { euro, euroShort } from '../lib/money'
 import { draftOf, KINDS, loosens, read, type Draft } from '../lib/rules'
-import { hidden, KIND_MANY, mcpCommand, percent } from '../lib/words'
-import { Back, Bar, Confirm, Problem, Problems } from '../components/parts'
+import { hidden, KIND_MANY, mcpCommand, pausedWhy, percent } from '../lib/words'
+import { Back, Bar, Confirm, Problem, Problems, Tile } from '../components/parts'
 import { useAction } from './action'
 import { navigate } from './router'
 
@@ -51,6 +51,23 @@ export function AgentPage({ id }: { id: string }) {
           <Back to="/agents">Agents</Back>
         </header>
         <h1 className="title">{agent.name}</h1>
+        {agent.paused && (
+          <section className="card needs" aria-label="Paused">
+            <Tile icon="pause" />
+            <p className="text">
+              <b>Paused</b>
+              <span className="more">{pausedWhy(agent)}</span>
+            </p>
+            <button
+              type="button"
+              className="pill"
+              disabled={busy}
+              onClick={run(async () => api.resume(agent.id, await stepUp()))}
+            >
+              Resume
+            </button>
+          </section>
+        )}
         <section className="card use" aria-label="Running now">
           <h2 className="head">Running now</h2>
           <p className="figure num">{euro(running)}</p>

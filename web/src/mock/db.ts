@@ -192,6 +192,12 @@ export function putRules(agentId: string, { assertion, ...rules }: T.Rules & { a
   save({ kind: 'agent.updated' })
   return rules
 }
+export function resume(agentId: string, assertion: unknown): T.Agent {
+  const a = find(state.agents, agentId)
+  Object.assign(a, stepUp(assertion) && { paused: false, paused_reason: null })
+  save({ kind: 'agent.resumed' })
+  return a
+}
 
 export const catalogue = (): T.Size[] =>
   SIZES.map(([kind, size, label, monthly_cents, specs]) => ({

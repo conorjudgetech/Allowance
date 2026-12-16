@@ -1,8 +1,8 @@
-import type { Me, Request } from '../api/types'
+import type { Agent, Me, Request } from '../api/types'
 import { api } from '../api/client'
 import { useLive, useNow } from '../api/live'
 import { euro, euroShort } from '../lib/money'
-import { initial, percent, timeLeft } from '../lib/words'
+import { initial, pausedWhy, percent, timeLeft } from '../lib/words'
 import { Feed } from '../components/Feed'
 import { Bar, Brand, Chevron, Tile } from '../components/parts'
 import { Link } from './router'
@@ -50,6 +50,11 @@ export function Home({ me }: { me: Me }) {
             {waiting.map((asked) => (
               <Waiting key={asked.id} r={asked} now={now} />
             ))}
+            {a
+              .filter((agent) => agent.paused)
+              .map((agent) => (
+                <Paused key={agent.id} agent={agent} />
+              ))}
             <Link className="card use" to="/spending">
               <span className="head">
                 Running now
@@ -84,5 +89,16 @@ const Waiting = ({ r, now }: { r: Request; now: number }) => (
       <span className="pill">Review</span>
       <span className="remaining num">{timeLeft(r.expires_at, now)}</span>
     </span>
+  </Link>
+)
+
+const Paused = ({ agent }: { agent: Agent }) => (
+  <Link className="card needs" to={`/agents/${agent.id}`}>
+    <Tile icon="pause" />
+    <span className="text">
+      <b>{agent.name} is paused</b>
+      <span className="more">{pausedWhy(agent)}</span>
+    </span>
+    <Chevron />
   </Link>
 )
