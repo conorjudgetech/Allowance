@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { at, check, passkey } from './helpers'
+import { at, check, passkey, signUp } from './helpers'
 
 test('signing in asks for a name and a passkey, and nothing else', async ({ page }) => {
   await passkey(page)
@@ -11,4 +11,33 @@ test('signing in asks for a name and a passkey, and nothing else', async ({ page
   await expect(page.getByRole('button', { name: 'Create account' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible()
   await check(page, 'phone-00-sign-in')
+})
+
+test('Home shows what waits for you, what is running against your limit, and what each agent asked for', async ({
+  page,
+}) => {
+  await signUp(page)
+  const waiting = page.getByRole('link', { name: /Claude Code asks for/ })
+  await expect(waiting).toContainText('Database')
+  await expect(waiting).toContainText('€13.42 a month')
+  await expect(waiting).toContainText('8 min left')
+  const running = page.getByRole('link', { name: /Running now/ })
+  await expect(running).toContainText('€11.97')
+  await expect(running).toContainText('of €100 a month')
+  await expect(running).toContainText('12%')
+  const row = (name: RegExp) => page.getByRole('listitem').filter({ hasText: name })
+  await expect(row(/Large GPU machine/)).toContainText('Claude Code · 13:50')
+  await expect(row(/Large GPU machine/)).toContainText('Refused')
+  await expect(row(/Large GPU machine/).locator('.struck')).toHaveText('€3,177.40')
+  await expect(row(/Small server/)).toContainText('€11.97')
+  await expect(row(/Small server/)).not.toContainText('Created')
+  await expect(row(/Small server/).locator('.struck')).toHaveCount(0)
+  await expect(row(/Medium server/)).toContainText('Refused')
+  await expect(row(/Small database/)).toContainText('Deleted')
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText([
+    'Today',
+    'Yesterday',
+    'Wednesday 2 December',
+  ])
+  await check(page, 'phone-01-home')
 })

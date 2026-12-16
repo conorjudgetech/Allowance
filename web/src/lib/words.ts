@@ -1,5 +1,7 @@
-import type { Request, Status } from '../api/types'
+import type { Kind, Request, Status } from '../api/types'
 import { euro, euroShort } from './money'
+
+const ONE: Record<Kind, string> = { server: 'a server', database: 'a database', gpu: 'a GPU machine' }
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 
 export type Tone = 'plain' | 'quiet' | 'waiting' | 'refused'
@@ -20,6 +22,14 @@ const MARKS: Record<Status, Mark> = {
   FAILED: { word: 'Failed', tone: 'refused', struck: true },
 }
 export const mark = (r: Request): Mark => MARKS[r.status]
+
+export const asks = (r: Request) => `${r.status === 'PENDING' ? 'asks' : 'asked'} for ${ONE[r.kind]}`
+
+export function timeLeft(until: string | null, now: number): string {
+  if (!until) return ''
+  const minutes = Math.ceil((Date.parse(until) - now) / 60_000)
+  return minutes > 0 ? `${minutes} min left` : 'Time is up'
+}
 
 export const takesTo = (name: string, after: number, limit: number) =>
   `Takes ${name} to ${euro(after)} of its ${euroShort(limit)}`

@@ -163,6 +163,59 @@ ol {
   border-radius: 10px;
 }
 
+.needs {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+}
+.needs .text {
+  flex: 1;
+  min-width: 0;
+}
+.needs small,
+.needs .more {
+  display: block;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ink-2);
+}
+.needs .more {
+  font-size: 15px;
+  line-height: 20px;
+}
+.needs b {
+  display: block;
+  font-weight: 600;
+}
+.needs .side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.pill {
+  min-height: 36px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+button.pill {
+  min-height: 44px;
+}
+.remaining {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--amber);
+}
+
 .use {
   padding: 18px 18px 16px;
 }

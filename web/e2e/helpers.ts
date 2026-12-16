@@ -18,6 +18,15 @@ export async function passkey(page: Page) {
 
 export const at = (page: Page, hhmm = '14:30') => page.clock.setFixedTime(new Date(`2026-12-13T${hhmm}:00Z`))
 
+export async function signUp(page: Page) {
+  await passkey(page)
+  await at(page)
+  await page.goto('/')
+  await page.getByLabel('Your name').fill('Conor')
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(page.getByText('Running now')).toBeVisible()
+}
+
 export async function check(page: Page, name: string, settle = 400) {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.waitForTimeout(settle)

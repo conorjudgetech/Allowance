@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import type { Status } from '../../src/api/types'
-import { initial, mark, percent, stopLine, stoppedLine, takesTo, usedLine } from '../../src/lib/words'
+import {
+  asks,
+  initial,
+  mark,
+  percent,
+  stopLine,
+  stoppedLine,
+  takesTo,
+  timeLeft,
+  usedLine,
+} from '../../src/lib/words'
 import { request } from './fixtures'
+
+const now = Date.parse('2026-12-13T14:30:00Z')
 
 describe('a request in the list', () => {
   it.each<[Status, string, string, boolean]>([
@@ -17,6 +29,16 @@ describe('a request in the list', () => {
   ])('%s reads %j (%s); amount struck through: %s', (status, word, tone, struck) =>
     expect(mark(request({ status }))).toEqual({ word, tone, struck }),
   )
+
+  it('says what an agent asks for, and how long you have to answer', () => {
+    expect(asks(request())).toBe('asks for a database')
+    expect(asks(request({ kind: 'gpu' }))).toBe('asks for a GPU machine')
+    expect(asks(request({ kind: 'server', status: 'CREATED' }))).toBe('asked for a server')
+    expect(timeLeft('2026-12-13T14:38:00Z', now)).toBe('8 min left')
+    expect(timeLeft('2026-12-13T14:30:20Z', now)).toBe('1 min left')
+    expect(timeLeft('2026-12-13T14:30:00Z', now)).toBe('Time is up')
+    expect(timeLeft(null, now)).toBe('')
+  })
 
   it('says what approving would do to the agent’s limit', () => {
     expect(takesTo('Claude Code', 2539, 5000)).toBe('Takes Claude Code to €25.39 of its €50')

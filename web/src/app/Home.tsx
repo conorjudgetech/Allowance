@@ -1,10 +1,10 @@
-import type { Me } from '../api/types'
+import type { Me, Request } from '../api/types'
 import { api } from '../api/client'
 import { useLive, useNow } from '../api/live'
 import { euro, euroShort } from '../lib/money'
-import { initial, percent } from '../lib/words'
+import { initial, percent, timeLeft } from '../lib/words'
 import { Feed } from '../components/Feed'
-import { Bar, Brand, Chevron } from '../components/parts'
+import { Bar, Brand, Chevron, Tile } from '../components/parts'
 import { Link } from './router'
 
 export function Home({ me }: { me: Me }) {
@@ -13,6 +13,7 @@ export function Home({ me }: { me: Me }) {
   const resources = useLive(api.resources, 'resources')
   const spending = useLive(api.spending, 'spending')
   const now = useNow()
+  const waiting = requests.data?.filter((r) => r.status === 'PENDING') ?? []
   const [o, r, x, s] = [owner.data, requests.data, resources.data, spending.data]
   if (!o || !r || !x || !s) {
     const error = owner.error ?? requests.error ?? resources.error ?? spending.error
@@ -35,6 +36,9 @@ export function Home({ me }: { me: Me }) {
         </header>
         <div className="split">
           <div className="now">
+            {waiting.map((asked) => (
+              <Waiting key={asked.id} r={asked} now={now} />
+            ))}
             <Link className="card use" to="/spending">
               <span className="head">
                 Running now
@@ -56,3 +60,18 @@ export function Home({ me }: { me: Me }) {
     </>
   )
 }
+
+const Waiting = ({ r, now }: { r: Request; now: number }) => (
+  <Link className="card needs" to={`/requests/${r.id}`}>
+    <Tile icon="agent" />
+    <span className="text">
+      <small>{r.agent_name} asks for</small>
+      <b>{r.size_label}</b>
+      <span className="more num">{euro(r.monthly_cents)} a month</span>
+    </span>
+    <span className="side">
+      <span className="pill">Review</span>
+      <span className="remaining num">{timeLeft(r.expires_at, now)}</span>
+    </span>
+  </Link>
+)
