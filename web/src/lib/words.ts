@@ -1,8 +1,14 @@
 import type { Kind, Request, Resource, Status } from '../api/types'
 import { dayMonth, soon, time } from './dates'
 import { euro, euroShort } from './money'
+import { KINDS } from './rules'
 
 const ONE: Record<Kind, string> = { server: 'a server', database: 'a database', gpu: 'a GPU machine' }
+export const KIND_MANY: Record<Kind, string> = {
+  server: 'Servers',
+  database: 'Databases',
+  gpu: 'GPU machines',
+}
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 
 export type Tone = 'plain' | 'quiet' | 'waiting' | 'refused'
@@ -77,6 +83,13 @@ export function resourceNote(x: Resource, now: number): string {
 
 export const keepLabel = (days: number, now: number) =>
   `Keep until ${dayMonth(new Date(now + days * 86_400_000).toISOString())}`
+
+export function kindsLine(kinds: Kind[]): string {
+  const words = KINDS.filter((k) => kinds.includes(k)).map((k, i) =>
+    i === 0 || k === 'gpu' ? KIND_MANY[k] : KIND_MANY[k].toLowerCase(),
+  )
+  return words.join(', ') || 'Nothing'
+}
 
 export const stopLine = (running: number) =>
   running === 0 ? 'Nothing is running.' : `${count(running, 'resource')} will be deleted.`

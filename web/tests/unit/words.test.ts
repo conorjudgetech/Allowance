@@ -6,6 +6,7 @@ import {
   happened,
   initial,
   keepLabel,
+  kindsLine,
   mark,
   percent,
   resourceNote,
@@ -106,6 +107,13 @@ describe('resources, agents and the month', () => {
     expect(resourceNote({ ...gone, released_at: null }, now)).toBe('Deleted')
     expect(keepLabel(7, now)).toBe('Keep until 20 Dec')
     expect(keepLabel(1, now)).toBe('Keep until 14 Dec')
+  })
+
+  it('lists what an agent can create, in the catalogue’s order', () => {
+    expect(kindsLine(['database', 'server'])).toBe('Servers, databases')
+    expect(kindsLine(['gpu', 'server', 'database'])).toBe('Servers, databases, GPU machines')
+    expect(kindsLine(['gpu'])).toBe('GPU machines')
+    expect(kindsLine([])).toBe('Nothing')
   })
 
   it('says what stopping does, and what it did', () => {

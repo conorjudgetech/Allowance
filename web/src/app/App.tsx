@@ -3,6 +3,7 @@ import { api } from '../api/client'
 import { connectLive, onLive, useLive } from '../api/live'
 import { Tabs } from '../components/parts'
 import { navigate, usePath } from './router'
+import { Agents } from './Agents'
 import { Home } from './Home'
 import { openedByItself, RequestSheet } from './Request'
 import { ResourcePage, Resources } from './Resources'
@@ -33,7 +34,18 @@ export function App() {
     )
   const [, page = '', id] = path.split('/')
   const asked = (page === 'requests' || page === 'approve') && id
-  const screen = page === 'resources' ? id ? <ResourcePage id={id} /> : <Resources /> : <Home me={me.data} />
+  const screen =
+    page === 'resources' ? (
+      id ? (
+        <ResourcePage id={id} />
+      ) : (
+        <Resources />
+      )
+    ) : page === 'agents' ? (
+      <Agents />
+    ) : (
+      <Home me={me.data} />
+    )
   return (
     <>
       {screen}

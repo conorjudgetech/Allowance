@@ -201,6 +201,7 @@ export function Confirm(props: {
 const TABS: [to: string, label: string, icon: IconName][] = [
   ['/', 'Home', 'home'],
   ['/resources', 'Resources', 'resources'],
+  ['/agents', 'Agents', 'agents'],
 ]
 
 export function Tabs({ name }: { name: string }) {
