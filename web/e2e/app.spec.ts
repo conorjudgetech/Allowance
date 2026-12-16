@@ -236,6 +236,26 @@ test('an agent’s rules are rows: tightening saves at once, loosening needs the
   await expect(can.getByRole('button', { name: 'GPU machines' })).toHaveAttribute('aria-pressed', 'true')
 })
 
+test('Spending shows the month so far, the forecast, each day, each agent and the credit', async ({
+  page,
+}) => {
+  await signUp(page)
+  await page.getByRole('link', { name: /Running now/ }).click()
+  await expect(page.getByRole('heading', { name: 'December' })).toBeVisible()
+  await expect(page.getByText('€1.06 spent')).toBeVisible()
+  await expect(page.getByText('About €8.30 by 31 Dec')).toBeVisible()
+  await expect(page.locator('.days .day')).toHaveCount(31)
+  await expect(page.locator('.days .day i')).toHaveCount(9)
+  await expect(page.getByRole('table', { name: 'Spent each day in December' }).getByRole('row')).toHaveCount(
+    13,
+  )
+  const facts = page.getByRole('list', { name: 'This month' }).getByRole('listitem')
+  await expect(facts).toHaveText(['Claude Code€1.06', 'Azure credit€130 a month'])
+  await check(page, 'phone-11-spending')
+  await page.getByRole('link', { name: 'Home' }).first().click()
+  await expect(page.getByText('Running now')).toBeVisible()
+})
+
 test('adding an agent sets its rules, then shows the command once with the key hidden', async ({
   page,
   context,

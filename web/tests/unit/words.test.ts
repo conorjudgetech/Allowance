@@ -3,6 +3,8 @@ import type { Status } from '../../src/api/types'
 import {
   asks,
   cancelledByStop,
+  creditLine,
+  forecastLine,
   happened,
   hidden,
   initial,
@@ -19,7 +21,7 @@ import {
   timeLeft,
   usedLine,
 } from '../../src/lib/words'
-import { agent, request, resource } from './fixtures'
+import { agent, request, resource, spending } from './fixtures'
 
 const now = Date.parse('2026-12-13T14:30:00Z')
 
@@ -140,6 +142,17 @@ describe('resources, agents and the month', () => {
       'claude mcp add --transport http allowance https://api.allowance.pro/mcp --header "Authorization: Bearer alw_••••••••••••"',
     )
     expect(hidden('dev_abcdef', 'dev_abcdef')).toBe('dev_••••••••••••')
+  })
+
+  it('writes the month’s forecast and how long the credit lasts', () => {
+    expect(forecastLine(spending())).toBe('About €8.30 by 31 Dec')
+    expect(creditLine(spending(), now)).toBe('€130 a month')
+    expect(creditLine(spending({ credit_runs_out_on: '2026-12-28' }), now)).toBe(
+      '€130 a month, runs out 28 December',
+    )
+    expect(creditLine(spending({ credit_runs_out_on: '2027-03-03' }), now)).toBe(
+      '€130 a month, runs out 3 March 2027',
+    )
   })
 
   it('says what stopping does, and what it did', () => {

@@ -1,5 +1,5 @@
-import type { Agent, Kind, Request, Resource, Status } from '../api/types'
-import { dayMonth, soon, time } from './dates'
+import type { Agent, Kind, Request, Resource, Spending, Status } from '../api/types'
+import { dayMonth, dayMonthLong, daysOf, soon, time } from './dates'
 import { euro, euroShort } from './money'
 import { KINDS } from './rules'
 
@@ -105,6 +105,14 @@ export const mcpCommand = (token: string, apiUrl: string) =>
 
 export const hidden = (text: string, secret: string) =>
   text.replace(secret, `${secret.slice(0, 4)}${'•'.repeat(12)}`)
+
+export const forecastLine = (s: Spending) =>
+  `About ${euro(s.month_end_forecast_cents)} by ${dayMonth(daysOf(s.month).at(-1)!)}`
+
+export const creditLine = (s: Spending, now: number) =>
+  `${euroShort(s.credit_cents)} a month${
+    s.credit_runs_out_on ? `, runs out ${dayMonthLong(s.credit_runs_out_on, new Date(now))}` : ''
+  }`
 
 export const stopLine = (running: number) =>
   running === 0 ? 'Nothing is running.' : `${count(running, 'resource')} will be deleted.`

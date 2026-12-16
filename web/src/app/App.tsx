@@ -8,6 +8,7 @@ import { Agents } from './Agents'
 import { Home } from './Home'
 import { openedByItself, RequestSheet } from './Request'
 import { ResourcePage, Resources } from './Resources'
+import { Spending } from './Spending'
 import { Welcome } from './Welcome'
 
 export function App() {
@@ -50,6 +51,8 @@ export function App() {
       ) : (
         <Agents />
       )
+    ) : page === 'spending' ? (
+      <Spending />
     ) : (
       <Home me={me.data} />
     )

@@ -812,6 +812,13 @@ dialog.sheet::backdrop {
 .days {
   padding: 18px 18px 14px;
 }
+.days .cols {
+  height: 96px;
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  border-bottom: 1px solid var(--line);
+}
 .days .day {
   flex: 1;
   height: 100%;
@@ -824,6 +831,14 @@ dialog.sheet::backdrop {
   min-height: 3px;
   border-radius: 3px 3px 0 0;
   background: var(--accent);
+}
+.days .ends {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ink-2);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,4 +1,4 @@
-import type { Agent, Request, Resource, Rules } from '../../src/api/types'
+import type { Agent, Request, Resource, Rules, Spending } from '../../src/api/types'
 
 export const rules: Rules = {
   monthly_limit_cents: 5000,
@@ -61,5 +61,18 @@ export const resource = (over: Partial<Resource> = {}): Resource => ({
   released_at: null,
   lease_until: '2026-12-20T12:31:00Z',
   cost_so_far_cents: 3,
+  ...over,
+})
+
+export const spending = (over: Partial<Spending> = {}): Spending => ({
+  month: '2026-12',
+  spent_cents: 106,
+  running_monthly_cents: 1197,
+  cap_cents: 10000,
+  credit_cents: 13000,
+  month_end_forecast_cents: 830,
+  credit_runs_out_on: null,
+  per_agent: [{ agent_id: 'agt-1', name: 'Claude Code', spent_cents: 106, running_monthly_cents: 1197 }],
+  days: [{ date: '2026-12-13', spent_cents: 3 }],
   ...over,
 })
