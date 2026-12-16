@@ -108,6 +108,18 @@ describe('the API client, against the mock', () => {
     expect(await api.decline((await waiting()).id)).toMatchObject({ status: 'DECLINED' })
   })
 
+  it('keeps a resource another period, and lets it go', async () => {
+    await signUp()
+    const [server_] = (await api.resources()).filter((x) => x.status === 'RUNNING')
+    expect(server_).toMatchObject({ size_label: 'Small server', cost_so_far_cents: 3 })
+    expect((await api.keep(server_!.id)).lease_until).toBe('2026-12-20T14:30:00.000Z')
+    expect(await api.letGo(server_!.id)).toMatchObject({ status: 'RELEASED' })
+    await expect(api.keep(server_!.id)).rejects.toMatchObject({
+      status: 409,
+      problem: { code: 'NOT_RUNNING' },
+    })
+  })
+
   it('reads a list whether the API sends it bare or as a page', async () => {
     await signUp()
     const bare = await api.agents()

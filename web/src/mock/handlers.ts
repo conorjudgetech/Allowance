@@ -63,6 +63,8 @@ export const handlers = [
   route('post', '/v1/requests/:id/approval', ({ id, body }) => db.approve(id, body)),
   route('post', '/v1/requests/:id/decline', ({ id }) => db.decline(id)),
   route('get', '/v1/resources', db.resources),
+  route('post', '/v1/resources/:id/keep', ({ id }) => db.keep(id)),
+  route('post', '/v1/resources/:id/release', ({ id }) => db.letGo(id)),
   route('get', '/v1/spending', db.spending),
   route('get', '/v1/catalogue', db.catalogue, true),
 ]

@@ -65,6 +65,14 @@ ol {
 .num {
   font-variant-numeric: tabular-nums;
 }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 
 .page {
   max-width: 480px;
@@ -115,6 +123,17 @@ ol {
   justify-content: center;
   font-weight: 600;
 }
+.act {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--accent);
+  font-weight: 500;
+}
+.act svg {
+  margin-left: -6px;
+}
 .title {
   margin: 4px 4px 0;
   font-size: 30px;
@@ -146,6 +165,15 @@ ol {
   line-height: 20px;
   color: var(--red);
 }
+.spaced {
+  margin-top: 16px;
+}
+.title.spaced {
+  margin-top: 28px;
+}
+.figure.loose {
+  margin: 12px 4px 0;
+}
 
 .card {
   display: block;
@@ -167,6 +195,9 @@ ol {
   width: 36px;
   height: 36px;
   border-radius: 10px;
+}
+.tile.stop {
+  color: var(--red);
 }
 
 .needs {
@@ -349,6 +380,52 @@ li:last-child > .row .in,
   font-weight: 600;
 }
 
+.facts {
+  margin-top: 16px;
+  background: var(--card);
+  border-radius: 24px;
+  padding: 0 18px;
+}
+.facts > li,
+.facts > label,
+.facts > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 52px;
+  border-bottom: 1px solid var(--line);
+}
+.facts > :last-child {
+  border-bottom: 0;
+}
+.facts .value {
+  color: var(--ink-2);
+  text-align: right;
+}
+.facts > * > span:first-child {
+  white-space: nowrap;
+}
+.facts input {
+  flex: 1 1 0;
+  width: 0;
+  min-width: 0;
+  min-height: 44px;
+  text-align: right;
+  color: var(--accent);
+}
+.facts input::placeholder {
+  color: var(--faded);
+}
+.facts .unit {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  color: var(--ink-2);
+}
+
 .btn {
   width: 100%;
   min-height: 52px;
@@ -368,6 +445,13 @@ li:last-child > .row .in,
 .btn.white {
   background: var(--card);
 }
+.btn.danger {
+  color: var(--red);
+}
+.btn.stop {
+  background: var(--red);
+  color: #fff;
+}
 .pair {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -378,9 +462,54 @@ li:last-child > .row .in,
   display: grid;
   gap: 10px;
 }
+
+.tabs {
+  position: fixed;
+  z-index: 5;
+  left: 0;
+  right: 0;
+  bottom: calc(22px + var(--bottom));
+  width: min(100% - 48px, 372px);
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.tabs::before {
+  content: '';
+  position: fixed;
+  z-index: -1;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(136px + var(--bottom));
+  background: linear-gradient(to bottom, rgba(244, 244, 242, 0), var(--ground) 40%);
+  pointer-events: none;
+}
+.tabs a {
+  height: 56px;
+  border-radius: 999px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 12px;
+  color: var(--ink-2);
+}
+.tabs a[aria-current='page'] {
+  color: var(--accent);
+}
 .tabs .brand,
 .tabs .account,
 .wide {
+  display: none;
+}
+main.bare ~ .tabs {
   display: none;
 }
 
@@ -478,6 +607,9 @@ dialog.sheet::backdrop {
   font-size: 20px;
   font-weight: 700;
   line-height: 25px;
+}
+.sheet h1.ask {
+  margin-top: 14px;
 }
 .sheet .sub {
   margin: 0;

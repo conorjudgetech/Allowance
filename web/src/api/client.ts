@@ -68,6 +68,8 @@ export const api = {
   decline: (id: string) => call<Request>('POST', `/v1/requests/${id}/decline`),
 
   resources: () => list<Resource>('/v1/resources'),
+  keep: (id: string) => call<Resource>('POST', `/v1/resources/${id}/keep`),
+  letGo: (id: string) => call<Resource>('POST', `/v1/resources/${id}/release`),
 
   spending: () => call<Spending>('GET', '/v1/spending'),
   catalogue: () => list<Size>('/v1/catalogue'),

@@ -27,6 +27,9 @@ export async function signUp(page: Page) {
   await expect(page.getByText('Running now')).toBeVisible()
 }
 
+export const tab = (page: Page, name: 'Home' | 'Resources' | 'Agents') =>
+  page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name }).click()
+
 export const call = (page: Page, method: string, path: string, body?: object) =>
   page.evaluate(
     async ({ method, path, body }) =>

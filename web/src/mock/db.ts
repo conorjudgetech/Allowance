@@ -206,6 +206,23 @@ export const resources = () => (
   expire(),
   state.resources.map((x) => ({ ...x, cost_so_far_cents: Math.round(cost(x, 0, now())) }))
 )
+const running = (resId: string) => {
+  const x = find(state.resources, resId)
+  return x.status === 'RUNNING' ? x : fail(409, 'NOT_RUNNING', 'It is no longer running.')
+}
+export function keep(resId: string) {
+  const x = running(resId)
+  const days = state.agents.find((a) => a.id === x.agent_id)?.rules.lease_days ?? 7
+  x.lease_until = iso(now() + days * DAY)
+  save({ kind: 'resource.kept' })
+  return x
+}
+export function letGo(resId: string) {
+  const x = running(resId)
+  release(x, now())
+  save({ kind: 'resource.released' })
+  return x
+}
 
 export function spending(): T.Spending {
   expire()

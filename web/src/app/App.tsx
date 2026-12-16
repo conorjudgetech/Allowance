@@ -1,9 +1,11 @@
 import { useEffect } from 'react'
 import { api } from '../api/client'
 import { connectLive, onLive, useLive } from '../api/live'
+import { Tabs } from '../components/parts'
 import { navigate, usePath } from './router'
 import { Home } from './Home'
 import { openedByItself, RequestSheet } from './Request'
+import { ResourcePage, Resources } from './Resources'
 import { Welcome } from './Welcome'
 
 export function App() {
@@ -31,10 +33,11 @@ export function App() {
     )
   const [, page = '', id] = path.split('/')
   const asked = (page === 'requests' || page === 'approve') && id
-  const screen = <Home me={me.data} />
+  const screen = page === 'resources' ? id ? <ResourcePage id={id} /> : <Resources /> : <Home me={me.data} />
   return (
     <>
       {screen}
+      <Tabs name={me.data.display_name} />
       {asked && <RequestSheet key={asked} id={asked} />}
     </>
   )

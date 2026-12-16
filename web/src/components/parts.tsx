@@ -1,5 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import type { Kind } from '../api/types'
+import { Link, usePath } from '../app/router'
+import { initial } from '../lib/words'
 
 function Svg({ size = 24, stroke = 2, children }: { size?: number; stroke?: number; children: ReactNode }) {
   return (
@@ -55,6 +57,7 @@ const ICONS = {
     </>
   ),
   pause: <path d="M9 6.5v11M15 6.5v11" />,
+  stop: <rect x="6.5" y="6.5" width="11" height="11" rx="2.5" fill="currentColor" />,
   home: <path d="M4 10.6 12 4l8 6.6V19a1.5 1.5 0 0 1-1.5 1.5H15v-6H9v6H5.5A1.5 1.5 0 0 1 4 19z" />,
   resources: <path d="M12 3 20 7.5v9L12 21l-8-4.5v-9zM4.3 7.7 12 12l7.7-4.3M12 12v8.8" />,
   agents: (
@@ -102,6 +105,15 @@ export const Clock = () => (
     <circle cx="12" cy="12" r="8.5" />
     <path d="M12 7.5V12l3 2" />
   </Svg>
+)
+
+export const Back = ({ to, children }: { to: string; children: ReactNode }) => (
+  <Link className="act" to={to}>
+    <Svg size={22} stroke={2.6}>
+      <path d="m14.5 6-6 6 6 6" />
+    </Svg>
+    {children}
+  </Link>
 )
 
 export const Bar = ({ used, more = 0 }: { used: number; more?: number }) => (
@@ -159,3 +171,60 @@ export const CloseButton = ({ onClose }: { onClose: () => void }) => (
     </span>
   </button>
 )
+
+export function Confirm(props: {
+  title: string
+  text: string
+  yes: string
+  busy?: boolean
+  problem?: string
+  onYes: () => void
+  onNo: () => void
+}) {
+  return (
+    <Sheet label={props.title} onClose={props.onNo}>
+      <h1 className="ask">{props.title}</h1>
+      <p className="text">{props.text}</p>
+      <Problem text={props.problem} />
+      <div className="pair">
+        <button type="button" className="btn" onClick={props.onNo}>
+          Cancel
+        </button>
+        <button type="button" className="btn stop" disabled={props.busy} onClick={props.onYes}>
+          {props.yes}
+        </button>
+      </div>
+    </Sheet>
+  )
+}
+
+const TABS: [to: string, label: string, icon: IconName][] = [
+  ['/', 'Home', 'home'],
+  ['/resources', 'Resources', 'resources'],
+]
+
+export function Tabs({ name }: { name: string }) {
+  const path = usePath()
+  const here = ['/resources', '/agents', '/account'].find((to) => path.startsWith(to)) ?? '/'
+  return (
+    <nav className="tabs" aria-label="Main">
+      <p className="brand">
+        <Logo />
+        Allowance
+      </p>
+      {TABS.map(([to, label, icon]) => (
+        <Link key={to} to={to} aria-current={to === here ? 'page' : undefined}>
+          <Svg stroke={1.9}>{ICONS[icon]}</Svg>
+          {label}
+        </Link>
+      ))}
+      <Link className="account" to="/account" aria-current={here === '/account' ? 'page' : undefined}>
+        <span className="avatar" aria-hidden="true">
+          {initial(name)}
+        </span>
+        <span className="sr-only">Account: </span>
+        {name}
+      </Link>
+    </nav>
+  )
+}

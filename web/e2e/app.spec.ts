@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { at, call, check, passkey, signUp } from './helpers'
+import { at, call, check, passkey, signUp, tab } from './helpers'
 
 test('signing in asks for a name and a passkey, and nothing else', async ({ page }) => {
   await passkey(page)
@@ -63,6 +63,37 @@ test('a waiting request shows its price, a smaller size, what it does to the lim
   await expect(sheet.locator('.price')).toHaveText('€4.47 a month')
   await expect(sheet.getByText('Takes Claude Code to €16.44 of its €50')).toBeVisible()
   await check(page, 'phone-03-request-smaller')
+})
+
+test('approving the smaller size sends it, signed with the passkey, and creates exactly that', async ({
+  page,
+}) => {
+  await signUp(page)
+  await page.getByRole('link', { name: /Claude Code asks for/ }).click()
+  const sheet = page.getByRole('dialog')
+  await sheet.getByRole('button', { name: /^Basic/ }).click()
+  const approval = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/approval'))
+  await sheet.getByRole('button', { name: 'Approve' }).click()
+  const body = (await approval).postDataJSON() as { size?: string; assertion?: { id?: string } }
+  expect(body.size).toBe('Basic')
+  expect(body.assertion?.id).toBeTruthy()
+  await expect(sheet).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /asks for/ })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /Running now/ })).toContainText('€16.44')
+  const row = page.getByRole('listitem').filter({ hasText: '14:28' })
+  await expect(row).toContainText('Small database')
+  await expect(row).toContainText('€4.47')
+  await row.getByRole('link').click()
+  const after = page.getByRole('dialog', { name: 'Small database' })
+  await expect(after.getByRole('list', { name: 'Why' }).getByRole('listitem')).toHaveText([
+    'Requests over €10 a month need your approval.',
+    'Approved as Small database (Basic) at €4.47 a month instead of S0.',
+    'You approved it at 14:30.',
+  ])
+  await check(page, 'phone-04-approved')
+  await after.getByRole('link', { name: /staging-db/ }).click()
+  await expect(page.getByRole('heading', { name: 'staging-db' })).toBeVisible()
+  await expect(page.getByText('€4.47 a month')).toBeVisible()
 })
 
 test('approving exactly what was asked sends no size', async ({ page }) => {
@@ -138,4 +169,29 @@ test('a refusal opens with every rule it broke, in the rules library’s words',
   await check(page, 'phone-05-refused')
   await sheet.getByRole('button', { name: 'Close' }).click()
   await expect(page).toHaveURL('/')
+})
+
+test('a running resource can be kept for another period, then deleted', async ({ page }) => {
+  await signUp(page)
+  await tab(page, 'Resources')
+  await expect(page.getByRole('heading', { name: 'Resources' })).toBeVisible()
+  await expect(page.getByText('€11.97 a month')).toBeVisible()
+  const server = page.getByRole('link', { name: /staging-web/ })
+  await expect(server).toContainText('Deletes 20 Dec')
+  await expect(server).toContainText('€11.97')
+  await check(page, 'phone-06-resources')
+  await server.click()
+  await expect(page.getByRole('heading', { name: 'staging-web' })).toBeVisible()
+  const facts = page.getByRole('list', { name: 'About staging-web' }).getByRole('listitem')
+  await expect(facts).toHaveText(['Deletes20 Dec, 12:31', 'So far€0.03', 'Requested byClaude Code'])
+  await check(page, 'phone-07-resource')
+  await page.getByRole('button', { name: 'Keep until 20 Dec' }).click()
+  await expect(facts.first()).toHaveText('Deletes20 Dec, 14:30')
+  await page.getByRole('button', { name: 'Delete now' }).click()
+  const sure = page.getByRole('dialog', { name: 'Delete staging-web?' })
+  await expect(sure).toContainText('This deletes it in Azure and cannot be undone.')
+  await check(page, 'phone-08-delete')
+  await sure.getByRole('button', { name: 'Delete' }).click()
+  await expect(page.getByText('Nothing is running.')).toBeVisible()
+  await expect(page).toHaveURL('/resources')
 })
