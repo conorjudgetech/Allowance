@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import type { Request } from '../api/types'
 import { api } from '../api/client'
 import { useLive, useNow } from '../api/live'
@@ -31,6 +31,7 @@ export function RequestSheet({ id }: { id: string }) {
 }
 
 function Ask({ r, onClose }: { r: Request; onClose: () => void }) {
+  const cheaper = useLive(() => api.context(r.id), `context:${r.id}`).data?.cheaper
   const limit = useLive(api.agents, 'agents').data?.find((a) => a.id === r.agent_id)?.rules
     .monthly_limit_cents
   const used =
@@ -38,7 +39,9 @@ function Ask({ r, onClose }: { r: Request; onClose: () => void }) {
       ?.running_monthly_cents ?? 0
   const sizes = useLive(api.catalogue, 'catalogue').data
   const now = useNow()
-  const price = r.monthly_cents
+  const [smaller, setSmaller] = useState(false)
+  const chosen = smaller && cheaper ? cheaper : null
+  const price = chosen?.monthly_cents ?? r.monthly_cents
   const about = (which: string, size: string) =>
     [which, sizes?.find((s) => s.kind === r.kind && s.size === size)?.specs].filter(Boolean).join(' · ')
   return (
@@ -53,7 +56,20 @@ function Ask({ r, onClose }: { r: Request; onClose: () => void }) {
       <Tile icon="agent" />
       <h1>{r.agent_name}</h1>
       <p className="sub">{asks(r)}</p>
-      <p className="text">{about(r.size_label, r.size)}</p>
+      {cheaper ? (
+        <div className="switch" role="group" aria-label="Size">
+          <button type="button" aria-pressed={!smaller} onClick={() => setSmaller(false)}>
+            {r.size}
+            <small>{about('Asked', r.size)}</small>
+          </button>
+          <button type="button" aria-pressed={smaller} onClick={() => setSmaller(true)}>
+            {cheaper.size}
+            <small>{about('Smaller', cheaper.size)}</small>
+          </button>
+        </div>
+      ) : (
+        <p className="text">{about(r.size_label, r.size)}</p>
+      )}
       <p className="price num">
         {euro(price)} <small>a month</small>
       </p>

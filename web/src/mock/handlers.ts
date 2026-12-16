@@ -58,6 +58,7 @@ export const handlers = [
   route('get', '/v1/agents', db.agents),
   route('get', '/v1/requests', db.requests),
   route('get', '/v1/requests/:id', ({ id }) => db.request(id)),
+  route('get', '/v1/requests/:id/context', ({ id }) => db.context(id)),
   route('get', '/v1/resources', db.resources),
   route('get', '/v1/spending', db.spending),
   route('get', '/v1/catalogue', db.catalogue, true),

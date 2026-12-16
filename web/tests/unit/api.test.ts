@@ -4,6 +4,7 @@ import { api, ApiError } from '../../src/api/client'
 import { server } from '../setup'
 
 const signUp = async () => (await api.registerOptions('Conor'), api.registerVerify({}))
+const waiting = async () => (await api.requests()).find((r) => r.status === 'PENDING')!
 
 describe('the API client, against the mock', () => {
   it('needs a passkey before anything else', async () => {
@@ -39,6 +40,21 @@ describe('the API client, against the mock', () => {
     ])
     expect(requests[3]!.reasons[0]!.message).toBe('€23.94 a month is over the €20 limit per resource.')
     expect(requests[4]!.reasons[0]!.message).toBe('€4.47 a month is within the limits.')
+  })
+
+  it('reads what a waiting request would cost, and the smaller size that could be approved instead', async () => {
+    await signUp()
+    const db = await waiting()
+    expect(await api.request(db.id)).toEqual(db)
+    expect(await api.context(db.id)).toMatchObject({
+      per_day_cents: 44,
+      cheaper: { size: 'Basic', size_label: 'Small database', monthly_cents: 447, per_day_cents: 15 },
+      room_left_cents: 3803,
+      share_of_room_pct: 35,
+      lease_days: 7,
+      expires_on: '2026-12-20',
+    })
+    await expect(api.request('nope')).rejects.toMatchObject({ status: 404 })
   })
 
   it('reads the catalogue without signing in: every size, with what it is', async () => {

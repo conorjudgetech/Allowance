@@ -1,6 +1,7 @@
 import type {
   Agent,
   CeremonyOptions,
+  Context,
   Me,
   Owner,
   Problem,
@@ -59,6 +60,7 @@ export const api = {
 
   requests: () => list<Request>('/v1/requests'),
   request: (id: string) => call<Request>('GET', `/v1/requests/${id}`),
+  context: (id: string) => call<Context>('GET', `/v1/requests/${id}/context`),
 
   resources: () => list<Resource>('/v1/resources'),
 

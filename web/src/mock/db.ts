@@ -165,6 +165,21 @@ export const catalogue = (): T.Size[] =>
 
 export const requests = () => (expire(), state.requests)
 export const request = (reqId: string) => find(requests(), reqId)
+export function context(reqId: string): T.Context {
+  const r = request(reqId)
+  const [a, below] = [find(state.agents, r.agent_id), SIZES[at(r.kind, r.size) - 1]]
+  const left = Math.min(a.rules.monthly_limit_cents - holding(a.id), owner().monthly_cap_cents - holding())
+  const room = Math.max(0, left + (r.status === 'PENDING' ? r.monthly_cents : 0))
+  const cheaper =
+    below?.[0] === r.kind ? { size: below[1], size_label: below[2], monthly_cents: below[3] } : null
+  return {
+    ...{ request: r, per_day_cents: perDay(r.monthly_cents), room_left_cents: room },
+    lease_days: a.rules.lease_days,
+    cheaper: cheaper && { ...cheaper, per_day_cents: perDay(cheaper.monthly_cents) },
+    share_of_room_pct: room ? Math.round((r.monthly_cents / room) * 100) : 100,
+    expires_on: dayKey(iso(now() + a.rules.lease_days * DAY)),
+  }
+}
 
 export const resources = () => (
   expire(),

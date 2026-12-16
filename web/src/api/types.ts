@@ -90,6 +90,23 @@ export interface Request {
   resource_id: string | null
 }
 
+export interface Cheaper {
+  size: string
+  size_label: string
+  monthly_cents: number
+  per_day_cents: number
+}
+
+export interface Context {
+  request: Request
+  per_day_cents: number
+  cheaper: Cheaper | null
+  room_left_cents: number
+  share_of_room_pct: number
+  lease_days: number
+  expires_on: string
+}
+
 export interface Resource {
   id: string
   request_id: string

@@ -476,6 +476,37 @@ dialog.sheet::backdrop {
 .sheet .struck {
   color: var(--ink-2);
 }
+.sheet .switch {
+  margin-top: 16px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  border-radius: 16px;
+  background: rgba(20, 20, 20, 0.07);
+}
+.sheet .switch button {
+  min-height: 52px;
+  padding: 0 4px;
+  border-radius: 13px;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 21px;
+}
+.sheet .switch small {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sheet .switch button[aria-pressed='true'] {
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(20, 20, 20, 0.14);
+}
 .sheet .price {
   margin-top: 12px;
   display: flex;
