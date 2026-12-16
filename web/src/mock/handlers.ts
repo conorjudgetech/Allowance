@@ -79,6 +79,7 @@ export const handlers = [
   route('get', '/v1/devices', db.devices),
   route('post', '/v1/devices', ({ body }) => db.addDevice(body.name)),
   route('delete', '/v1/devices/:id', ({ id }) => db.removeDevice(id)),
+  route('get', '/v1/push/vapid-public-key', () => ({ key: null })),
 ]
 
 export const liveHandler = () =>

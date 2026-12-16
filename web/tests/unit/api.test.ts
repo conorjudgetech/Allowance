@@ -248,6 +248,20 @@ describe('the API client, against the mock', () => {
     server.use(http.get('*/v1/me', () => new HttpResponse('<html>', { status: 502 })))
     await expect(api.me()).rejects.toMatchObject({ status: 502, problem: { code: 'HTTP_502' } })
   })
+
+  it('asks for push only through the API’s key', async () => {
+    await signUp()
+    expect(await api.vapidKey()).toEqual({ key: null })
+    server.use(http.post('*/v1/push-subscriptions', () => new HttpResponse(null, { status: 201 })))
+    const sent = vi.spyOn(globalThis, 'fetch')
+    await api
+      .subscribePush({ endpoint: 'https://push.example/1', keys: { p256dh: 'k', auth: 'a' } })
+      .catch(() => {})
+    expect(JSON.parse(String(sent.mock.calls.at(-1)![1]!.body))).toEqual({
+      endpoint: 'https://push.example/1',
+      keys: { p256dh: 'k', auth: 'a' },
+    })
+  })
 })
 
 describe('live events', () => {

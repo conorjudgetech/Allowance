@@ -105,4 +105,8 @@ export const api = {
   devices: () => list<Device>('/v1/devices'),
   addDevice: (name: string) => call<DeviceToken>('POST', '/v1/devices', { name }),
   removeDevice: (id: string) => call<void>('DELETE', `/v1/devices/${id}`),
+
+  vapidKey: () => call<{ key: string | null }>('GET', '/v1/push/vapid-public-key'),
+  subscribePush: ({ endpoint, keys }: PushSubscriptionJSON) =>
+    call<unknown>('POST', '/v1/push-subscriptions', { endpoint, keys }),
 }

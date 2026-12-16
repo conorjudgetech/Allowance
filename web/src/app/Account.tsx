@@ -3,6 +3,7 @@ import type { DeviceToken, Me, Owner } from '../api/types'
 import { api } from '../api/client'
 import { useLive, useNow } from '../api/live'
 import { whatWentWrong, withStepUp } from '../api/passkeys'
+import { askToBuzz, canBuzz } from '../api/push'
 import { when } from '../lib/dates'
 import { euroShort, parseEuro } from '../lib/money'
 import { Problem, Problems, Tile } from '../components/parts'
@@ -70,6 +71,7 @@ function Settings({ me, owner }: { me: Me; owner: Owner }) {
           <span>Name</span>
           <span className="value">{me.display_name}</span>
         </div>
+        <Notifications />
         <label>
           <span>Limit for all agents</span>
           <input
@@ -100,6 +102,28 @@ function Settings({ me, owner }: { me: Me; owner: Owner }) {
         </div>
       )}
     </form>
+  )
+}
+
+function Notifications() {
+  const [state, setState] = useState(canBuzz)
+  const on = state === 'no' && 'Notification' in window && Notification.permission === 'granted'
+  const words = on
+    ? 'On'
+    : { no: 'Not in this browser', denied: 'Off in Settings', 'home-screen': 'Add to Home Screen first' }[
+        state as 'no' | 'denied' | 'home-screen'
+      ]
+  return (
+    <div>
+      <span>Notifications</span>
+      {state === 'ask' ? (
+        <button type="button" className="pill" onClick={() => void askToBuzz().then(setState)}>
+          Turn on
+        </button>
+      ) : (
+        <span className="value">{words}</span>
+      )}
+    </div>
   )
 }
 

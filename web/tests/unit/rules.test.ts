@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { draftOf, KINDS, loosens, problems, read } from '../../src/lib/rules'
+import { notificationFor } from '../../src/lib/notify'
 import { rules } from './fixtures'
 
 describe('checking an agent’s rules as the rules library does', () => {
@@ -80,5 +81,20 @@ describe('an agent’s rules as rows you type in', () => {
     expect(read({ ...draft, per: '€60' }, rules).errors).toEqual([
       '“Refuse above” cannot be more than the monthly limit.',
     ])
+  })
+})
+
+describe('a web push on the phone', () => {
+  it('shows the API’s words and opens the request it is about', () => {
+    expect(
+      notificationFor({ title: 'Claude Code wants a database', body: '€13 a month', request_id: 'r1' }),
+    ).toEqual({
+      title: 'Claude Code wants a database',
+      body: '€13 a month',
+      tag: 'r1',
+      url: '/requests/r1',
+    })
+    expect(notificationFor({})).toEqual({ title: 'Allowance', body: '', tag: 'allowance', url: '/' })
+    expect(notificationFor({ url: '/agents' }).url).toBe('/agents')
   })
 })

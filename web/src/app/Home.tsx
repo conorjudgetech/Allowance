@@ -1,6 +1,8 @@
+import { useEffect, useState } from 'react'
 import type { Agent, Me, Request } from '../api/types'
 import { api } from '../api/client'
 import { useLive, useNow } from '../api/live'
+import { askToBuzz, badge, canBuzz, resubscribe } from '../api/push'
 import { euro, euroShort } from '../lib/money'
 import { initial, pausedWhy, percent, timeLeft } from '../lib/words'
 import { Feed } from '../components/Feed'
@@ -16,6 +18,7 @@ export function Home({ me }: { me: Me }) {
   const spending = useLive(api.spending, 'spending')
   const now = useNow()
   const waiting = requests.data?.filter((r) => r.status === 'PENDING') ?? []
+  useEffect(() => badge(waiting.length), [waiting.length])
   const [o, a, r, x, s] = [owner.data, agents.data, requests.data, resources.data, spending.data]
   if (!o || !a || !r || !x || !s) {
     const error = owner.error ?? agents.error ?? requests.error ?? resources.error ?? spending.error
@@ -57,6 +60,7 @@ export function Home({ me }: { me: Me }) {
               .map((agent) => (
                 <Paused key={agent.id} agent={agent} />
               ))}
+            <Notify />
             <Link className="card use" to="/spending">
               <span className="head">
                 Running now
@@ -104,3 +108,31 @@ const Paused = ({ agent }: { agent: Agent }) => (
     <Chevron />
   </Link>
 )
+
+function Notify() {
+  const [state, setState] = useState(canBuzz)
+  useEffect(() => {
+    void resubscribe()
+      .then(() => setState(canBuzz()))
+      .catch(() => {})
+  }, [])
+  if (state !== 'ask' && state !== 'home-screen') return null
+  return (
+    <section className="card needs" aria-label="Notifications">
+      <Tile icon="bell" />
+      <p className="text">
+        <b>{state === 'ask' ? 'Turn on notifications' : 'Add Allowance to your Home Screen'}</b>
+        <span className="more">
+          {state === 'ask'
+            ? 'Get notified when a request needs approval.'
+            : 'Tap Share, then Add to Home Screen, to get notifications.'}
+        </span>
+      </p>
+      {state === 'ask' && (
+        <button type="button" className="pill" onClick={() => void askToBuzz().then(setState)}>
+          Turn on
+        </button>
+      )}
+    </section>
+  )
+}
